@@ -1,0 +1,11 @@
+services:
+  brightforth-social-service:
+    build:
+      context: ..
+    env_file:
+      - env/production.env
+    environment:
+      PORT: "9102"
+    expose:
+      - "9102"
+    restart: unless-stopped

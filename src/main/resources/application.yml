@@ -24,3 +24,6 @@ internal:
 
 app:
   allowed-origins: ${ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*}
+
+console:
+  enabled: ${CONSOLE_ENABLED:true}
