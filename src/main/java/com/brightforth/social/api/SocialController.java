@@ -106,6 +106,23 @@ public class SocialController {
         return mongo.insert(c);
     }
 
+    @GetMapping("/follows/me/following")
+    public List<String> myFollowing(Principal me) {
+        return mongo.find(Query.query(Criteria.where("followerId").is(me.getName())).limit(1000), Follow.class)
+                .stream().map(f -> f.followeeId).toList();
+    }
+
+    @GetMapping("/follows/me/followers")
+    public List<String> myFollowers(Principal me) {
+        return mongo.find(Query.query(Criteria.where("followeeId").is(me.getName())).limit(1000), Follow.class)
+                .stream().map(f -> f.followerId).toList();
+    }
+
+    @GetMapping("/follows/{userId}/status")
+    public Map<String, Boolean> followStatus(Principal me, @PathVariable String userId) {
+        return Map.of("following", mongo.exists(Query.query(Criteria.where("followerId").is(me.getName()).and("followeeId").is(userId)), Follow.class));
+    }
+
     @PutMapping("/follows/{userId}")
     public void follow(Principal me, @PathVariable String userId) {
         if (me.getName().equals(userId)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot follow yourself");
