@@ -144,6 +144,16 @@ public class SocialController {
         return mongo.find(new Query().with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(200), Report.class);
     }
 
+    @DeleteMapping("/admin/reports/{id}")
+    public void dismissReport(@PathVariable String id) {
+        mongo.remove(Query.query(Criteria.where("_id").is(id)), Report.class);
+    }
+
+    @DeleteMapping("/admin/posts/{id}")
+    public void takeDown(@PathVariable String id) {
+        mongo.remove(post(id));
+    }
+
     private Post post(String id) {
         Post p = mongo.findById(id, Post.class);
         if (p == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found");

@@ -47,7 +47,7 @@ boot('social', [
   {title: 'Report', sub: 'Flag a post, comment or person for the moderators.', render: () =>
     form('New report', [{name: 'targetType', label: 'What', options: ['POST', 'COMMENT', 'USER']}, {name: 'targetId', label: 'ID'}, {name: 'reason', label: 'Reason', type: 'textarea'}], 'Send report',
       async v => { await api('social', 'POST', '/api/v1/reports', v); toast('Report sent'); })},
-  {title: 'Reports', admin: true, sub: 'Newest first.', render: async () => {
+  {title: 'Reports', admin: true, roles: ['MODERATOR'], sub: 'Newest first.', render: async () => {
     const rows = await api('social', 'GET', '/api/v1/admin/reports');
     return rows.length ? rows.map(r => h('div', {class: 'card'}, h('span', {class: 'pill'}, r.targetType), h('p', {class: 'text'}, r.reason), h('div', {class: 'muted'}, `target ${r.targetId}  |  from ${r.reporterId}`))) : empty('No reports.');
   }},
