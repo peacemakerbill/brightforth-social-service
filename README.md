@@ -1,286 +1,203 @@
-<a id="top"></a>
-<p align="center">
-  <img src="docs/assets/banner.svg" width="100%" alt="Brightforth Social Service"/>
-</p>
+<img src="docs/assets/banner.svg" width="100%" alt="Brightforth Social Service">
 
-<div align="center">
+# Brightforth Social Service
 
-![Java 21](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white) ![Spring Boot 4.2](https://img.shields.io/badge/Spring_Boot-4.2-6DB33F?style=for-the-badge&logo=springboot&logoColor=white) ![MongoDB 8](https://img.shields.io/badge/MongoDB-8-47A248?style=for-the-badge&logo=mongodb&logoColor=white) ![Docker ready](https://img.shields.io/badge/Docker-ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+[![CI](https://github.com/peacemakerbill/brightforth-social-service/actions/workflows/ci.yml/badge.svg)](https://github.com/peacemakerbill/brightforth-social-service/actions/workflows/ci.yml)
 
-![Port 9102](https://img.shields.io/badge/Port-9102-FF5A36?style=flat-square) ![Console built in](https://img.shields.io/badge/Console-built_in-101014?style=flat-square) ![Postman collection](https://img.shields.io/badge/Postman-collection-FF6C37?style=flat-square&logo=postman&logoColor=white) ![Auth JWT](https://img.shields.io/badge/Auth-JWT-2A2A33?style=flat-square&logo=jsonwebtokens&logoColor=white)
+This service holds the public side of Brightforth: profiles, the feed, comments, likes, follows, reviews and content reports. It has no outbound integrations, which makes it the easiest service to run on its own.
 
-[Quick start](#quick-start)  ·  [Console](#console)  ·  [API reference](#api-reference)  ·  [Configuration](#configuration)  ·  [Deployment](#deployment)
+Java 21, Spring Boot 4.2, MongoDB. Runs on port `9102`.
 
-</div>
+## Contents
 
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
+- [What it does](#what-it-does)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
+- [API](#api)
+- [Project layout](#project-layout)
+- [Testing](#testing)
+- [Deployment](#deployment)
+- [Troubleshooting](#troubleshooting)
 
-## Project structure
+## What it does
 
-The code follows MVC, under `src/main/java/com/brightforth/social/`:
+<img src="docs/assets/flow.svg" width="100%" alt="How the Social Service works">
 
-| Package | What goes in it |
-|---|---|
-| `controllers` | HTTP endpoints. They read the request, call a service or model and return the response |
-| `models` | Data stored in MongoDB |
-| `config` | Spring configuration |
-| `security` | Authentication, tokens and access checks |
+- Public profiles with follower and following counts
+- Paginated feed with likes and comments
+- Follow and unfollow
+- Star reviews between members
+- Reports for moderators
+- Per-user data export
 
-## <img src="docs/assets/icons/target.svg" width="30" height="30" align="top" alt=""/> At a glance
+## Getting started
 
-The community layer. People share ideas and progress, follow each other, react, comment, leave reviews and flag anything that looks wrong.
+To run the whole platform at once, start with the [root repository](https://github.com/peacemakerbill/brightforth). The steps below run this service by itself.
 
-|  |  |
-|---|---|
-| **Port** | `9102` |
-| **Console** | `http://localhost:9102/console` |
-| **Health** | `http://localhost:9102/health` |
-| **Database** | MongoDB, database `brightforth_social` |
-| **Stack** | Java 21, Spring Boot 4.2, Spring Security, jjwt 0.12.6 |
+### 1. Install the requirements
 
+- JDK 21 (`java -version` should say 21)
+- MongoDB 7 or 8, as a replica set
+- Git
 
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
+Maven is not needed. The wrapper (`./mvnw`) downloads it.
 
-## <img src="docs/assets/icons/bolt.svg" width="30" height="30" align="top" alt=""/> Features
+### 2. Start MongoDB
 
-| Feature | Details |
-|---|---|
-| **Posts** | Updates, ideas, milestones and thank-you notes, up to 10,000 characters |
-| **Likes** | One per person per post, enforced by a unique index |
-| **Comments** | Threaded under each post, oldest first |
-| **Follows** | Follow and unfollow, with follower and following counts |
-| **Reviews** | One to five stars, one review per author and subject, no self reviews |
-| **Public profiles** | Headline, bio, location, avatar link and skills |
-| **Reports** | Users flag content, admins read the queue |
-
-
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
-
-## <img src="docs/assets/icons/route.svg" width="30" height="30" align="top" alt=""/> How it works
-
-<img src="docs/assets/flow.svg" width="100%" alt="The life of a post"/>
-
-```mermaid
-erDiagram
-    USER ||--o{ POST : writes
-    POST ||--o{ LIKE : receives
-    POST ||--o{ COMMENT : receives
-    USER ||--o{ FOLLOW : makes
-    USER ||--o{ REVIEW : receives
-    USER ||--o{ REPORT : files
-```
-
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
-
-## <img src="docs/assets/icons/layers.svg" width="30" height="30" align="top" alt=""/> Architecture
-
-This service is the highlighted node.
-
-<img src="docs/assets/platform.svg" width="100%" alt="The Brightforth platform with the Social Service highlighted"/>
-
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
-
-## <img src="docs/assets/icons/rocket.svg" width="30" height="30" align="top" alt=""/> Quick start
-
-**You need:** Java 21, MongoDB on your machine running as a replica set on port 27017, and the [brightforth](https://github.com/peacemakerbill/brightforth) repository cloned next to this one. LiveKit for calls runs in Docker from that repository.
+Brightforth needs MongoDB running as a replica set (a single node is fine). If you do not have one, Docker is the quickest way:
 
 ```bash
-# 1. Clone
-git clone git@github.com:peacemakerbill/brightforth-social-service.git
+docker run -d --name brightforth-mongo -p 27017:27017 -v brightforth-mongo:/data/db mongo:8 --replSet rs0
+sleep 5
+docker exec brightforth-mongo mongosh --quiet --eval 'rs.initiate()'
+```
+
+If you already run `mongod` yourself, add `replication: { replSetName: rs0 }` to `/etc/mongod.conf`, restart it and run `mongosh --eval 'rs.initiate()'` once.
+
+### 3. Create the keys
+
+```bash
+git clone https://github.com/peacemakerbill/brightforth-social-service.git
 cd brightforth-social-service
-
-# 2. Make sure MongoDB is running
-sudo systemctl start mongod
-
-# 3. Create your .env and fill it in
 cp .env.example .env
+```
 
-# 4. Run
+Copy `JWT_PUBLIC_KEY` and `INTERNAL_API_KEY` from the auth service's `.env`. They must be identical. If you have not created them yet, the commands are in the [auth service setup](https://github.com/peacemakerbill/brightforth-auth-service#3-create-the-keys).
+
+### 4. Point it at your database
+
+In `.env`, set `JWT_PUBLIC_KEY` and `INTERNAL_API_KEY` as above, and check the port in `MONGODB_URI`. The example file uses `27027`; for the MongoDB from step 2 it is:
+
+```
+MONGODB_URI=mongodb://localhost:27017/brightforth_social?replicaSet=rs0&directConnection=true
+```
+
+### 5. Run it
+
+```bash
 ./mvnw spring-boot:run
 ```
 
-To start all six services together instead:
+On Windows use `mvnw.cmd spring-boot:run`. Check that it is up:
 
 ```bash
-cd ../brightforth && ./dev.sh start && ./dev.sh status
+curl http://localhost:9102/health
 ```
 
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
+Then open **http://localhost:9102/console** to try the API from the browser.
 
-## <img src="docs/assets/icons/monitor.svg" width="30" height="30" align="top" alt=""/> Console
+## Configuration
 
-Every Brightforth service ships with its own browser console. Start the service and open **http://localhost:9102/console**. It does what the app does for this service, and shows each API request and response as it happens.
+Settings are read from environment variables, or from `.env` in the project root. `.env` is git-ignored.
 
-<img src="docs/assets/console.png" width="100%" alt="The Social Service console, shown with sample data"/>
-
-<p align="center"><sub>The social console, shown with sample data.</sub></p>
-
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
-
-## <img src="docs/assets/icons/sliders.svg" width="30" height="30" align="top" alt=""/> Configuration
-
-Values are read from the environment or from a `.env` file in the project root. `.env` is git-ignored.
-
-| Variable | Purpose |
-|---|---|
-| `SERVER_PORT` | HTTP port of the service |
-| `MONGODB_URI` | MongoDB connection string. Must point at a replica set |
-| `JWT_PUBLIC_KEY` | RSA public key that verifies tokens (Base64 DER). Identical in all six services |
-| `INTERNAL_API_KEY` | Key for service to service calls, 32+ characters. Identical in all six services |
-| `ALLOWED_ORIGINS` | Browser origins allowed by CORS, comma separated |
-| `CONSOLE_ENABLED` | Serves the browser console at `/console`. Defaults to `true`, set `false` in production |
-
-
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
-
-## <img src="docs/assets/icons/route.svg" width="30" height="30" align="top" alt=""/> API reference
-
-| Method | Path | What it does | Access |
+| Variable | Required | Default | Description |
 |---|---|---|---|
-| `GET` | `/health` | Health check | Public |
-| `GET` | `/api/v1/feed?page=0` | Feed | Signed in |
-| `POST` | `/api/v1/posts` | Create post | Signed in |
-| `PUT` | `/api/v1/posts/{postId}/like` | Like post | Signed in |
-| `DELETE` | `/api/v1/posts/{postId}/like` | Unlike post | Signed in |
-| `GET` | `/api/v1/posts/{postId}/comments` | List comments | Signed in |
-| `POST` | `/api/v1/posts/{postId}/comments` | Add comment | Signed in |
-| `DELETE` | `/api/v1/posts/{postId}` | Delete post | Signed in |
-| `GET` | `/api/v1/profiles/{userId}` | Get a profile | Signed in |
-| `PUT` | `/api/v1/profiles/me` | Update my public profile | Signed in |
-| `PUT` | `/api/v1/follows/{otherUserId}` | Follow | Signed in |
-| `DELETE` | `/api/v1/follows/{otherUserId}` | Unfollow | Signed in |
-| `GET` | `/api/v1/reviews/{otherUserId}` | Reviews of a user | Signed in |
-| `POST` | `/api/v1/reviews/{otherUserId}` | Review a user | Signed in |
-| `POST` | `/api/v1/reports` | Report | Signed in |
-| `GET` | `/api/v1/admin/reports` | reports | Admin |
+| `MONGODB_URI` | yes | `mongodb://localhost:27027/brightforth_social?replicaSet=rs0&directConnection=true` | MongoDB connection string. Must be a replica set |
+| `JWT_PUBLIC_KEY` | yes |  | RSA public key that verifies tokens. Base64 DER. Same value in all six services |
+| `INTERNAL_API_KEY` | yes |  | Key for service-to-service calls. At least 32 characters. Same value in all six services |
+| `SERVER_PORT` | no | `9102` | HTTP port |
+| `ALLOWED_ORIGINS` | production | `http://localhost:*,http://127.0.0.1:*` | Origins allowed by CORS, comma separated |
+| `CONSOLE_ENABLED` | no | `true` | Serves the test console at `/console`. **Set to `false` in production** |
 
-Example:
+## API
+
+All `/api/v1` endpoints expect `Authorization: Bearer <access token>` unless they are part of signing in. `/internal` endpoints are for other Brightforth services and must not be exposed to the internet.
+
+The endpoints you will use most:
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/v1/feed` | Latest posts, 20 per page |
+| `POST` | `/api/v1/posts` | Publish a post |
+| `PUT` | `/api/v1/posts/{id}/like` | Like a post |
+| `POST` | `/api/v1/posts/{id}/comments` | Comment |
+| `GET` | `/api/v1/profiles/{userId}` | Read a profile |
+| `PUT` | `/api/v1/follows/{userId}` | Follow someone |
+
+Every route is listed in [docs/api.md](docs/api.md). A Postman collection is in [`postman/`](postman/).
+
+## Project layout
+
+```text
+src/main/java/com/brightforth/social/
+├── controllers/     HTTP endpoints
+├── services/        business logic
+├── models/          MongoDB documents, with enums in models/enums/
+├── repositories/    database access
+├── dto/             request and response types
+├── clients/         calls to other services
+├── config/          Spring configuration
+├── security/        token checks and access rules
+├── exceptions/      error types and handlers
+├── events/          application events
+└── utils/           stateless helpers
+```
+
+A package appears only when the service has something to put in it.
+
+- Write operations take the user ID from the verified token. It is never read from the request body.
+
+## Testing
 
 ```bash
-curl -X POST "http://localhost:9102/api/v1/posts" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $TOKEN" \
-  -d '{"text": "Hello Brightforth", "kind": "UPDATE", "media": []}'
+./mvnw verify
 ```
 
-Errors come back as JSON with a readable message:
+This is the same command CI runs on every push and pull request. This service has no automated tests yet, so the build verifies compilation and packaging.
 
-```json
-{ "message": "What went wrong" }
-```
+## Deployment
 
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
-
-## <img src="docs/assets/icons/flask.svg" width="30" height="30" align="top" alt=""/> Testing with Postman
-
-1. Import `postman/Brightforth-Social.postman_collection.json`
-2. Set the `email` and `password` collection variables
-3. Run **Login (run this first)**. The token is stored for every other request
-4. Admin requests need you to log in with an admin account
-
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
-
-## <img src="docs/assets/icons/database.svg" width="30" height="30" align="top" alt=""/> Data model
-
-| Collection | Contents |
-|---|---|
-| `profiles` | Public profile, keyed by user id |
-| `posts` | Text, kind, media links, author |
-| `likes` | Unique on post and user |
-| `comments` | Text, post, author |
-| `follows` | Unique on follower and followee |
-| `reviews` | Unique on author and subject |
-| `reports` | Target, reason, reporter |
-
-
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
-
-## <img src="docs/assets/icons/shield.svg" width="30" height="30" align="top" alt=""/> Security
-
-- The author of every write is taken from the verified JWT, never from the request body.
-- Only the author can delete a post.
-- The reports queue is admin only.
-
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
-
-## <img src="docs/assets/icons/cloud.svg" width="30" height="30" align="top" alt=""/> Deployment
-
-A `Dockerfile` is in the root and platform configs are in [`deploy/`](deploy/README.md) for Render, Fly.io, Railway and Coolify. They are starting points and have not been run against those platforms yet.
+### Docker
 
 ```bash
 docker build -t brightforth-social-service .
-docker run --rm -p 9102:9102 --env-file .env --network host brightforth-social-service
+cp deploy/env/production.env.example production.env   # fill this in, do not commit it
+docker run -d --name brightforth-social-service --restart unless-stopped \
+  --env-file production.env -p 127.0.0.1:9102:9102 brightforth-social-service
 ```
 
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
+The port is bound to `127.0.0.1` on purpose. Put a reverse proxy with TLS in front of it. The [root repository](https://github.com/peacemakerbill/brightforth#deploying-to-a-server) has a complete walkthrough for running all services on one server.
 
-## <img src="docs/assets/icons/folder.svg" width="30" height="30" align="top" alt=""/> Project structure
+### Hosting platforms
 
-```text
-brightforth-social-service
-├── src/main/java/com/brightforth/social
-│   ├── config/          security, JWT filter, errors, console endpoint
-│   └── ...              controllers, documents and domain logic
-├── src/main/resources
-│   └── application.yml
-├── console/             browser console (HTML, CSS, JS)
-├── postman/             Postman collection
-├── deploy/              Render, Fly.io, Railway, Coolify
-├── docs/assets/         images used by this README
-├── Dockerfile
-├── .env.example
-└── pom.xml
-```
+Starting configurations are included. They have not all been exercised against the live platforms, so read them before you rely on them.
 
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
+| Platform | File | Command or step |
+|---|---|---|
+| Render | [`deploy/render.yaml`](deploy/render.yaml) | New Blueprint, with blueprint path `deploy/render.yaml` |
+| Fly.io | [`deploy/fly.toml`](deploy/fly.toml) | `fly deploy -c deploy/fly.toml` |
+| Railway | [`deploy/railway.json`](deploy/railway.json) | Set the config file path to `deploy/railway.json` |
+| Coolify or a VPS | [`deploy/docker-compose.coolify.yml`](deploy/docker-compose.coolify.yml) | Fill in `deploy/env/production.env`, then `docker compose -f deploy/docker-compose.coolify.yml up -d --build` |
 
-## <img src="docs/assets/icons/bug.svg" width="30" height="30" align="top" alt=""/> Troubleshooting
+### Before going live
 
-| Symptom | What to check |
+- [ ] New keys and secrets, none reused from development
+- [ ] `ALLOWED_ORIGINS` set to your real frontend address
+- [ ] `CONSOLE_ENABLED=false`
+- [ ] `/internal/**` blocked at the proxy
+- [ ] MongoDB has authentication enabled and is backed up
+
+## Troubleshooting
+
+| Problem | What to check |
 |---|---|
-| Service exits on startup | `.env` exists and `JWT_PUBLIC_KEY` and `INTERNAL_API_KEY` are filled in. Read the last lines of the log |
-| Cannot connect to MongoDB | `systemctl status mongod` shows it running, and `mongosh --eval "rs.status().ok"` prints `1` |
-| 401 on every request | The token expired (15 minutes, clients refresh it), or `JWT_PUBLIC_KEY` differs from the auth service |
-| CORS error in the browser | Your frontend origin is listed in `ALLOWED_ORIGINS` |
-| Port already in use | Find the process with `lsof -i :9102`, or set `SERVER_PORT` |
+| `401` on every request | The token has expired, or `JWT_PUBLIC_KEY` does not match the key pair the auth service signs with |
+| CORS error in the browser | Add the frontend origin to `ALLOWED_ORIGINS` and restart |
+| Port 9102 already in use | Find the process with `lsof -i :9102`, or set `SERVER_PORT` |
 
+## Other repositories
 
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
-
-## <img src="docs/assets/icons/map.svg" width="30" height="30" align="top" alt=""/> Roadmap
-
-Brightforth is an early version. Not built yet in this service:
-
-- [ ] Ranked feed
-- [ ] Stories and reels
-- [ ] Media uploads
-- [ ] Notifications
-- [ ] Blocking and muting
-
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
-
-## <img src="docs/assets/icons/link.svg" width="30" height="30" align="top" alt=""/> The Brightforth family
-
-| Repository | What lives there |
+| Repository | Contents |
 |---|---|
-| [brightforth](https://github.com/peacemakerbill/brightforth) | Docs, Docker Compose and the dev script |
-| [brightforth-auth-service](https://github.com/peacemakerbill/brightforth-auth-service) | Accounts, profiles, KYC |
-| **brightforth-social-service** (you are here) | Feed, follows, reviews |
-| [brightforth-messenger-service](https://github.com/peacemakerbill/brightforth-messenger-service) | Chat, calls, meetings |
-| [brightforth-funding-service](https://github.com/peacemakerbill/brightforth-funding-service) | Campaigns, escrow, milestones |
-| [brightforth-wallet-service](https://github.com/peacemakerbill/brightforth-wallet-service) | Ledger, M-Pesa, withdrawals |
-| [brightforth-ai-service](https://github.com/peacemakerbill/brightforth-ai-service) | Coach, translation, scam check |
-| [brightforth-flutter-frontend](https://github.com/peacemakerbill/brightforth-flutter-frontend) | The Flutter app |
+| [brightforth](https://github.com/peacemakerbill/brightforth) | Start here: architecture, local setup, production deployment |
+| [brightforth-auth-service](https://github.com/peacemakerbill/brightforth-auth-service) | Accounts, sign-in, 2FA, passkeys, KYC, roles |
+| **brightforth-social-service** (this repository) | Profiles, feed, follows, reviews, reports |
+| [brightforth-messenger-service](https://github.com/peacemakerbill/brightforth-messenger-service) | Chats, groups, statuses, files, voice and video calls |
+| [brightforth-funding-service](https://github.com/peacemakerbill/brightforth-funding-service) | Campaigns, contributions, milestone releases, refunds |
+| [brightforth-wallet-service](https://github.com/peacemakerbill/brightforth-wallet-service) | Double-entry ledger, M-Pesa deposits, withdrawals |
+| [brightforth-ai-service](https://github.com/peacemakerbill/brightforth-ai-service) | Campaign coach, translation, scam screening |
+| [brightforth-flutter-frontend](https://github.com/peacemakerbill/brightforth-flutter-frontend) | The app, for web, Android, iOS and desktop |
 
+---
 
-<img src="docs/assets/divider.svg" width="100%" alt=""/>
-
-<div align="center">
-
-**Brightforth**: your future doesn't have to look like your past.
-
-Built in Nairobi by [Bill Graham Peacemaker](https://github.com/peacemakerbill)
-
-[Back to top](#top)
-
-</div>
+Built in Nairobi by [Bill Graham Peacemaker](https://github.com/peacemakerbill).
