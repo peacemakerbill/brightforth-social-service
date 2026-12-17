@@ -1,4 +1,4 @@
-package com.brightforth.social.model;
+package com.brightforth.social.models;
 
 import java.time.Instant;
 import org.springframework.data.annotation.Id;

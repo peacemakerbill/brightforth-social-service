@@ -15,6 +15,17 @@
 
 <img src="docs/assets/divider.svg" width="100%" alt=""/>
 
+## Project structure
+
+The code follows MVC, under `src/main/java/com/brightforth/social/`:
+
+| Package | What goes in it |
+|---|---|
+| `controllers` | HTTP endpoints. They read the request, call a service or model and return the response |
+| `models` | Data stored in MongoDB |
+| `config` | Spring configuration |
+| `security` | Authentication, tokens and access checks |
+
 ## <img src="docs/assets/icons/target.svg" width="30" height="30" align="top" alt=""/> At a glance
 
 The community layer. People share ideas and progress, follow each other, react, comment, leave reviews and flag anything that looks wrong.

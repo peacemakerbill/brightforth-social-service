@@ -1,6 +1,12 @@
-package com.brightforth.social.api;
+package com.brightforth.social.controllers;
 
-import com.brightforth.social.model.*;
+import com.brightforth.social.models.Comment;
+import com.brightforth.social.models.Follow;
+import com.brightforth.social.models.Like;
+import com.brightforth.social.models.Post;
+import com.brightforth.social.models.Profile;
+import com.brightforth.social.models.Report;
+import com.brightforth.social.models.Review;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;

@@ -1,4 +1,4 @@
-package com.brightforth.social.config;
+package com.brightforth.social.controllers;
 
 import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;

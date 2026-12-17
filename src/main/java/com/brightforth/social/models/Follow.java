@@ -1,17 +1,17 @@
-package com.brightforth.social.model;
+package com.brightforth.social.models;
 
 import java.time.Instant;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.mapping.Document;
 
-@Document("likes")
-@CompoundIndex(name = "one_like", def = "{'postId': 1, 'userId': 1}", unique = true)
-public class Like {
+@Document("follows")
+@CompoundIndex(name = "one_follow", def = "{'followerId': 1, 'followeeId': 1}", unique = true)
+public class Follow {
     @Id public String id;
-    public String postId;
-    public String userId;
+    public String followerId;
+    public String followeeId;
     public Instant createdAt = Instant.now();
 
-    public Like() {}
+    public Follow() {}
 }

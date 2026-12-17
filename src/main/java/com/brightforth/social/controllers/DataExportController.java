@@ -1,4 +1,4 @@
-package com.brightforth.social.config;
+package com.brightforth.social.controllers;
 
 import java.security.Principal;
 import java.util.ArrayList;
