@@ -59,6 +59,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/console", "/console/", "/console/*").permitAll()
                 .requestMatchers("/health", "/error").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/media/*").permitAll()
                 .requestMatchers("/internal/**").hasRole("INTERNAL")
                 .requestMatchers("/api/v1/admin/reports/**", "/api/v1/admin/posts/**").hasAnyRole("MODERATOR", "ADMIN")
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")

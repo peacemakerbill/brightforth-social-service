@@ -2,6 +2,10 @@ server:
   port: ${SERVER_PORT:9102}
 
 spring:
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 7MB
   application:
     name: brightforth-social-service
   config:

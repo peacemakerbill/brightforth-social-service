@@ -14,6 +14,7 @@ public class Post {
     public String text;
     public List<String> media = List.of();
     public Instant createdAt = Instant.now();
+    public Instant editedAt;
 
     public Post() {}
 }
