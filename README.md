@@ -49,6 +49,24 @@ The feed is newest first and arrives 20 posts at a time. Each post comes with it
 
 Likes are idempotent: liking the same post twice counts once, and unliking is a `DELETE` on the same address. Reviews are 1 to 5 stars. Nobody can follow or review themselves.
 
+### Posts, reposts and quotes
+
+A post can hold words, up to four pictures or GIFs, or one video, and any of those on its own. A post that is only words, up to 300 characters, can be set on one of 14 backgrounds. Each background is a gradient with a fine pattern, and the app picks a text colour that reads well on it.
+
+Sharing another post comes in two kinds. A plain repost (`POST /api/v1/posts/{id}/repost`) adds the post to your page as it is, once per person; reposting a repost shares the first post. A quote is a new post with your own words, pictures or video and the shared post inside it (`repostOf` in `POST /api/v1/posts`). If the author deletes the original, plain reposts of it go with it and quotes stay, showing that the post was removed.
+
+### Reactions and saved posts
+
+A person leaves one reaction on a post: `LIKE`, `LOVE`, `CELEBRATE`, `SUPPORT`, `INSIGHT` or `LAUGH`. Choosing another replaces the first. `PUT /api/v1/posts/{id}/like` is still there and means `LIKE`. Posts can be saved and read back newest saved first from `GET /api/v1/bookmarks`.
+
+### Comments and replies
+
+Comments form threads. A reply names the comment it answers with `parentId`; every comment in a thread also stores the first comment as `rootId`, so a whole thread comes back in one query, oldest first, from `GET /api/v1/comments/{id}/replies`. The first comments on a post come from `GET /api/v1/posts/{id}/comments?sort=top|new|old` with reply and like counts. A comment can carry one picture or GIF. The author of a comment or of the post can delete it, and the replies below it go too.
+
+### Pictures, GIFs and video
+
+`POST /api/v1/media` takes JPEG, PNG, GIF and WebP pictures up to 5 MB and MP4, MOV and WebM videos up to 60 MB. The type comes from the first bytes of the file, not from its name. Videos are stored as they were uploaded and streamed back with range support, so they can be skipped through. They are not converted. Searching for GIFs from a provider is not part of this service; people upload their own.
+
 ### Reports and moderation
 
 <img src="docs/assets/seq-report.svg" width="100%" alt="Sequence: report a post and take it down">
@@ -70,9 +88,11 @@ erDiagram
 | Collection | Holds | Rules |
 |---|---|---|
 | `profiles` | The details of a person's public profile | One per person |
-| `posts` | Text and `kind` (default `UPDATE`) | Newest first, 20 a page |
-| `comments` | Text on a post | Up to 200 are returned for a post |
-| `likes` | One per person and post | Idempotent |
+| `posts` | Words, pictures or video, a background, and `kind`: `UPDATE`, `REPOST` or `QUOTE` | Newest first, 20 a page |
+| `comments` | Text and an optional picture, with `parentId` and `rootId` for replies | 20 a page, replies per thread |
+| `likes` | One reaction per person and post | Choosing again replaces it |
+| `comment_likes` | One per person and comment | Idempotent |
+| `bookmarks` | A saved post | One per person and post |
 | `follows` | Who follows whom | Nobody can follow themselves |
 | `reviews` | A rating from 1 to 5 stars | Nobody can review themselves |
 | `reports` | A post and a reason | Staff dismiss them or remove the post |
@@ -173,9 +193,13 @@ The endpoints you will use most:
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/v1/feed` | Latest posts, 20 per page |
-| `POST` | `/api/v1/posts` | Publish a post |
-| `PUT` | `/api/v1/posts/{id}/like` | Like a post |
-| `POST` | `/api/v1/posts/{id}/comments` | Comment |
+| `POST` | `/api/v1/posts` | Publish a post, or a quote of one |
+| `POST` | `/api/v1/posts/{id}/repost` | Repost as it is |
+| `PUT` | `/api/v1/posts/{id}/reaction/{type}` | React to a post |
+| `PUT` | `/api/v1/posts/{id}/bookmark` | Save a post |
+| `GET` | `/api/v1/posts/{id}/comments` | The first comments, `sort=top`, `new` or `old` |
+| `POST` | `/api/v1/posts/{id}/comments` | Comment, or reply with `parentId` |
+| `POST` | `/api/v1/media` | Upload a picture, GIF or video |
 | `GET` | `/api/v1/profiles/{userId}` | Read a profile |
 | `PUT` | `/api/v1/follows/{userId}` | Follow someone |
 

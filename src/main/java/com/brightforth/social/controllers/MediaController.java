@@ -1,9 +1,11 @@
 package com.brightforth.social.controllers;
 
 import com.brightforth.social.services.Images;
+import com.brightforth.social.services.Videos;
 import com.brightforth.social.storage.Storage;
 import com.brightforth.social.storage.StoredFile;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.security.Principal;
 import java.security.SecureRandom;
@@ -35,7 +37,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Pictures for posts, campaigns and profiles. A signed-in person uploads one, gets an id back, and puts the id on a post, a
+ * Pictures and videos for posts, comments, campaigns and profiles. A signed-in person uploads one, gets an id back, and puts the id on a post, a
  * campaign or a profile. Anyone with the id can view the picture, the way a picture on a public page can be seen by its address.
  *
  * The picture itself is a file in the storage folder (see the Storage tab of the console), and the database keeps who
@@ -58,27 +60,47 @@ public class MediaController {
 
     @PostMapping
     public Map<String, Object> upload(Principal me, @RequestParam("file") MultipartFile file) throws IOException {
-        if (file.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a picture to upload");
-        if (file.getSize() > Images.MAX_BYTES) throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "That picture is bigger than 5 MB");
-        byte[] bytes = file.getBytes();
-        String type = Images.type(bytes);
-        if (type == null) throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Upload a JPEG, PNG, GIF or WebP picture");
+        if (file.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a picture or a video to upload");
+        byte[] head;
+        try (InputStream in = file.getInputStream()) {
+            head = in.readNBytes(32);
+        }
+        String video = Videos.type(head);
+        String image = video == null ? Images.type(head) : null;
+        if (video == null && image == null) {
+            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Upload a JPEG, PNG, GIF or WebP picture, or an MP4, MOV or WebM video");
+        }
+        String type = video != null ? video : image;
+        if (video != null && file.getSize() > Videos.MAX_BYTES) {
+            throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "That video is bigger than 60 MB");
+        }
+        if (video == null && file.getSize() > Images.MAX_BYTES) {
+            throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "That picture is bigger than 5 MB");
+        }
         long recent = mongo.count(Query.query(Criteria.where("ownerId").is(me.getName())
                 .and("createdAt").gt(Date.from(Instant.now().minus(Duration.ofHours(1))))), COLLECTION);
         if (recent >= UPLOADS_PER_HOUR) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many uploads. Try again later");
         byte[] raw = new byte[16];
         RANDOM.nextBytes(raw);
         String id = HexFormat.of().formatHex(raw);
-        StoredFile saved = storage.store(bytes, "media/" + YearMonth.now(), id + "." + extension(type));
+        String name = id + "." + (video != null ? Videos.extension(type) : extension(type));
+        StoredFile saved;
+        if (video != null) {
+            try (InputStream in = file.getInputStream()) {
+                saved = storage.store(in, "media/" + YearMonth.now(), name, Videos.MAX_BYTES);
+            }
+        } else {
+            saved = storage.store(file.getBytes(), "media/" + YearMonth.now(), name);
+        }
         try {
             mongo.insert(new Document("_id", id).append("ownerId", me.getName()).append("type", type)
-                    .append("size", bytes.length).append("path", saved.relativePath()).append("sha256", saved.sha256())
+                    .append("size", saved.size()).append("path", saved.relativePath()).append("sha256", saved.sha256())
                     .append("createdAt", new Date()), COLLECTION);
         } catch (RuntimeException e) {
             storage.delete(saved.relativePath());
             throw e;
         }
-        return Map.of("id", id, "url", "/api/v1/media/" + id);
+        return Map.of("id", id, "url", "/api/v1/media/" + id, "type", type);
     }
 
     @GetMapping("/{id}")

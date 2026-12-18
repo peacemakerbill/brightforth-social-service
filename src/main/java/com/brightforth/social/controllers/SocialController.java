@@ -1,6 +1,8 @@
 package com.brightforth.social.controllers;
 
+import com.brightforth.social.models.Bookmark;
 import com.brightforth.social.models.Comment;
+import com.brightforth.social.models.CommentLike;
 import com.brightforth.social.models.Follow;
 import com.brightforth.social.models.Like;
 import com.brightforth.social.models.Post;
@@ -9,6 +11,10 @@ import com.brightforth.social.models.Report;
 import com.brightforth.social.models.Review;
 import com.brightforth.social.services.Images;
 import com.brightforth.social.services.Names;
+import com.brightforth.social.services.PostRules;
+import com.brightforth.social.services.PostViews;
+import com.brightforth.social.services.Reactions;
+import com.brightforth.social.services.Threads;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -16,11 +22,13 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.security.Principal;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -36,21 +44,24 @@ import org.springframework.web.server.ResponseStatusException;
 public class SocialController {
     public record ProfileBody(@Size(max = 160) String headline, @Size(max = 3000) String bio, String location,
                               String avatarUrl, List<String> skills) {}
-    public record PostBody(@NotBlank @Size(max = 10000) String text, String kind, List<String> media) {}
-    public record TextBody(@NotBlank @Size(max = 4000) String text) {}
+    public record PostBody(@Size(max = 10000) String text, List<String> media, String background, String repostOf) {}
+    public record CommentBody(@Size(max = 4000) String text, String parentId, String media) {}
+    public record TextBody(@NotBlank @Size(max = 10000) String text) {}
     public record ReviewBody(@Min(1) @Max(5) int stars, @Size(max = 2000) String text) {}
     public record ReportBody(@NotBlank String targetType, @NotBlank String targetId, @NotBlank @Size(max = 2000) String reason) {}
 
     private static final int PAGE = 20;
+    private static final int TOP_COMMENTS_CONSIDERED = 500;
     private static final java.util.regex.Pattern AVATAR = java.util.regex.Pattern.compile("/api/v1/media/[a-f0-9]{24,32}|https://\\S{1,480}");
-    private static final int MOST_PICTURES = 4;
 
     private final MongoTemplate mongo;
     private final Names names;
+    private final PostViews views;
 
-    public SocialController(MongoTemplate mongo, Names names) {
+    public SocialController(MongoTemplate mongo, Names names, PostViews views) {
         this.mongo = mongo;
         this.names = names;
+        this.views = views;
     }
 
     @GetMapping("/profiles/{userId}")
@@ -98,33 +109,90 @@ public class SocialController {
 
     private List<Map<String, Object>> pageOf(Query q, int page, Principal me) {
         q.with(Sort.by(Sort.Direction.DESC, "createdAt")).skip((long) PAGE * Math.max(page, 0)).limit(PAGE);
-        return mongo.find(q, Post.class).stream().map(p -> view(p, me.getName())).toList();
+        return views.posts(mongo.find(q, Post.class), me.getName());
     }
 
+    @GetMapping("/posts/{id}")
+    public Map<String, Object> one(Principal me, @PathVariable String id) {
+        return view(post(id), me.getName());
+    }
+
+    /** A new post, a share of another post (repostOf with no words or pictures), or a share with words added (a quote). */
     @PostMapping("/posts")
     public Map<String, Object> create(Principal me, @Valid @RequestBody PostBody b) {
+        String text = b.text() == null ? "" : b.text().strip();
+        List<String> media = ownedMedia(b.media(), me.getName());
+        List<String> kinds = kindsOf(media);
+        String background = b.background() == null || b.background().isBlank() ? null : b.background();
+        Post original = b.repostOf() == null || b.repostOf().isBlank() ? null : shareable(b.repostOf());
+        String problem = PostRules.check(text, kinds, original != null, background);
+        if (problem != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, problem);
         Post p = new Post();
-        p.authorId = me.getName(); p.text = b.text(); p.kind = b.kind() == null ? "UPDATE" : b.kind();
-        p.media = pictures(b.media(), me.getName());
+        p.authorId = me.getName();
+        p.text = text.isEmpty() ? null : text;
+        p.media = media;
+        p.background = background;
+        p.kind = "UPDATE";
+        if (original != null) {
+            p.repostOf = original.id;
+            boolean plain = text.isEmpty() && media.isEmpty();
+            p.kind = plain ? "REPOST" : "QUOTE";
+            if (plain) {
+                Post earlier = mongo.findOne(Query.query(Criteria.where("authorId").is(me.getName())
+                        .and("repostOf").is(original.id).and("kind").is("REPOST")), Post.class);
+                if (earlier != null) return view(earlier, me.getName());
+            }
+        }
         return view(mongo.insert(p), me.getName());
     }
 
-    /** Only pictures this person uploaded, at most four, each once. */
-    private List<String> pictures(List<String> ids, String owner) {
+    /** Shares a post as it is. Sharing again does nothing. */
+    @PostMapping("/posts/{id}/repost")
+    public Map<String, Object> repost(Principal me, @PathVariable String id) {
+        return create(me, new PostBody(null, List.of(), null, id));
+    }
+
+    @DeleteMapping("/posts/{id}/repost")
+    public Map<String, Object> undoRepost(Principal me, @PathVariable String id) {
+        Post original = shareable(id);
+        mongo.remove(Query.query(Criteria.where("authorId").is(me.getName()).and("repostOf").is(original.id).and("kind").is("REPOST")), Post.class);
+        return view(original, me.getName());
+    }
+
+    /** The post a share should point at: a share of a share points at the first post. */
+    private Post shareable(String id) {
+        Post p = post(id);
+        if ("REPOST".equals(p.kind) && p.repostOf != null) return post(p.repostOf);
+        return p;
+    }
+
+    /** Only files this person uploaded, each once. */
+    private List<String> ownedMedia(List<String> ids, String owner) {
         if (ids == null || ids.isEmpty()) return List.of();
         List<String> clean = List.copyOf(new LinkedHashSet<>(ids));
-        if (clean.size() > MOST_PICTURES) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A post can have up to " + MOST_PICTURES + " pictures");
-        if (!clean.stream().allMatch(Images::isId)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That picture is not valid");
+        if (clean.size() > PostRules.MOST_PICTURES) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A post can have up to " + PostRules.MOST_PICTURES + " pictures");
+        if (!clean.stream().allMatch(Images::isId)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That file is not valid");
         long found = mongo.count(Query.query(Criteria.where("_id").in(clean).and("ownerId").is(owner)), MediaController.COLLECTION);
-        if (found != clean.size()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Upload the picture again, then add it to the post");
+        if (found != clean.size()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Upload the file again, then add it to the post");
         return clean;
+    }
+
+    private List<String> kindsOf(List<String> media) {
+        Map<String, String> types = views.mediaTypes(media);
+        return media.stream().map(id -> {
+            String kind = PostRules.kindOf(types.getOrDefault(id, "image/jpeg"));
+            return kind == null ? "image" : kind;
+        }).toList();
     }
 
     @PutMapping("/posts/{id}")
     public Map<String, Object> edit(Principal me, @PathVariable String id, @Valid @RequestBody TextBody b) {
-        long n = mongo.updateFirst(Query.query(Criteria.where("_id").is(id).and("authorId").is(me.getName())),
-                new Update().set("text", b.text()).set("editedAt", Instant.now()), Post.class).getMatchedCount();
-        if (n != 1) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found");
+        Post p = post(id);
+        if (!me.getName().equals(p.authorId)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found");
+        if ("REPOST".equals(p.kind)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A plain repost has no words to edit");
+        String problem = PostRules.check(b.text(), kindsOf(p.media), p.repostOf != null, p.background);
+        if (problem != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, problem);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("text", b.text().strip()).set("editedAt", Instant.now()), Post.class);
         return view(post(id), me.getName());
     }
 
@@ -132,18 +200,34 @@ public class SocialController {
     public void delete(Principal me, @PathVariable String id) {
         long n = mongo.remove(Query.query(Criteria.where("_id").is(id).and("authorId").is(me.getName())), Post.class).getDeletedCount();
         if (n != 1) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found");
-        mongo.remove(Query.query(Criteria.where("postId").is(id)), Like.class);
+        clearAround(id);
+    }
+
+    /** What hangs off a post goes with it. Quotes of it stay, and show that the post was removed. */
+    private void clearAround(String id) {
+        List<String> commentIds = mongo.find(Query.query(Criteria.where("postId").is(id)), Comment.class).stream().map(c -> c.id).toList();
+        if (!commentIds.isEmpty()) mongo.remove(Query.query(Criteria.where("commentId").in(commentIds)), CommentLike.class);
         mongo.remove(Query.query(Criteria.where("postId").is(id)), Comment.class);
+        mongo.remove(Query.query(Criteria.where("postId").is(id)), Like.class);
+        mongo.remove(Query.query(Criteria.where("postId").is(id)), Bookmark.class);
+        mongo.remove(Query.query(Criteria.where("repostOf").is(id).and("kind").is("REPOST")), Post.class);
     }
 
     @PutMapping("/posts/{id}/like")
     public Map<String, Object> like(Principal me, @PathVariable String id) {
+        return react(me, id, Reactions.DEFAULT);
+    }
+
+    @PutMapping("/posts/{id}/reaction/{type}")
+    public Map<String, Object> reaction(Principal me, @PathVariable String id, @PathVariable String type) {
+        String t = type.toUpperCase(java.util.Locale.ROOT);
+        if (!Reactions.valid(t)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That reaction is not available");
+        return react(me, id, t);
+    }
+
+    private Map<String, Object> react(Principal me, String id, String type) {
         Post p = post(id);
-        if (!mongo.exists(likeOf(id, me.getName()), Like.class)) {
-            Like l = new Like();
-            l.postId = id; l.userId = me.getName();
-            mongo.insert(l);
-        }
+        mongo.upsert(likeOf(id, me.getName()), new Update().set("type", type).setOnInsert("createdAt", Instant.now()), Like.class);
         return view(p, me.getName());
     }
 
@@ -154,13 +238,98 @@ public class SocialController {
         return view(p, me.getName());
     }
 
-    @GetMapping("/posts/{id}/comments")
-    public List<Map<String, Object>> comments(@PathVariable String id) {
-        return mongo.find(Query.query(Criteria.where("postId").is(id)).with(Sort.by("createdAt")).limit(200), Comment.class)
-                .stream().map(this::commentView).toList();
+    @PutMapping("/posts/{id}/bookmark")
+    public Map<String, Object> bookmark(Principal me, @PathVariable String id) {
+        Post p = post(id);
+        mongo.upsert(Query.query(Criteria.where("userId").is(me.getName()).and("postId").is(id)),
+                new Update().setOnInsert("createdAt", Instant.now()), Bookmark.class);
+        return view(p, me.getName());
     }
 
-    /** The person who wrote the comment, or the author of the post it is on, can remove it. */
+    @DeleteMapping("/posts/{id}/bookmark")
+    public Map<String, Object> unbookmark(Principal me, @PathVariable String id) {
+        Post p = post(id);
+        mongo.remove(Query.query(Criteria.where("userId").is(me.getName()).and("postId").is(id)), Bookmark.class);
+        return view(p, me.getName());
+    }
+
+    /** The posts this person saved, the most recently saved first. */
+    @GetMapping("/bookmarks")
+    public List<Map<String, Object>> bookmarks(Principal me, @RequestParam(defaultValue = "0") int page) {
+        List<String> ids = mongo.find(Query.query(Criteria.where("userId").is(me.getName()))
+                .with(Sort.by(Sort.Direction.DESC, "createdAt")).skip((long) PAGE * Math.max(page, 0)).limit(PAGE), Bookmark.class)
+                .stream().map(b -> b.postId).toList();
+        if (ids.isEmpty()) return List.of();
+        Map<String, Post> found = mongo.find(Query.query(Criteria.where("_id").in(ids)), Post.class).stream()
+                .collect(Collectors.toMap(p -> p.id, p -> p));
+        return views.posts(ids.stream().map(found::get).filter(p -> p != null).toList(), me.getName());
+    }
+
+    /** The first comments on a post. sort is top (liked and answered most), new or old. */
+    @GetMapping("/posts/{id}/comments")
+    public List<Map<String, Object>> comments(Principal me, @PathVariable String id, @RequestParam(defaultValue = "top") String sort,
+                                              @RequestParam(defaultValue = "0") int page) {
+        Query q = Query.query(Criteria.where("postId").is(id).and("parentId").is(null));
+        int skip = PAGE * Math.max(page, 0);
+        if ("top".equals(sort)) {
+            q.with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(TOP_COMMENTS_CONSIDERED);
+            List<Map<String, Object>> all = views.comments(mongo.find(q, Comment.class), me.getName());
+            return all.stream().sorted(Comparator.comparingLong(SocialController::score).reversed()).skip(skip).limit(PAGE).toList();
+        }
+        q.with(Sort.by("old".equals(sort) ? Sort.Direction.ASC : Sort.Direction.DESC, "createdAt")).skip(skip).limit(PAGE);
+        return views.comments(mongo.find(q, Comment.class), me.getName());
+    }
+
+    private static long score(Map<String, Object> c) {
+        return 2 * ((Number) c.get("likes")).longValue() + ((Number) c.get("replies")).longValue();
+    }
+
+    /** Every reply in the thread that starts at this comment, oldest first. */
+    @GetMapping("/comments/{id}/replies")
+    public List<Map<String, Object>> replies(Principal me, @PathVariable String id) {
+        Comment c = comment(id);
+        String root = c.rootId == null ? c.id : c.rootId;
+        List<Comment> thread = mongo.find(Query.query(Criteria.where("rootId").is(root)).with(Sort.by("createdAt")).limit(300), Comment.class);
+        return views.comments(thread, me.getName());
+    }
+
+    @PostMapping("/posts/{id}/comments")
+    public Map<String, Object> addComment(Principal me, @PathVariable String id, @Valid @RequestBody CommentBody b) {
+        post(id);
+        String text = b.text() == null ? "" : b.text().strip();
+        String media = null;
+        if (b.media() != null && !b.media().isBlank()) {
+            List<String> owned = ownedMedia(List.of(b.media()), me.getName());
+            if (!"image".equals(kindsOf(owned).get(0)) && !"gif".equals(kindsOf(owned).get(0))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A comment can have a picture, not a video");
+            }
+            media = owned.get(0);
+        }
+        if (text.isEmpty() && media == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Write a comment, or add a picture");
+        Comment c = new Comment();
+        c.postId = id;
+        c.authorId = me.getName();
+        c.text = text;
+        c.media = media;
+        if (b.parentId() != null && !b.parentId().isBlank()) {
+            Comment parent = comment(b.parentId());
+            if (!id.equals(parent.postId)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Comment not found");
+            c.parentId = parent.id;
+            c.rootId = Threads.rootFor(parent.id, parent.rootId);
+        }
+        return views.comments(List.of(mongo.insert(c)), me.getName()).get(0);
+    }
+
+    @PutMapping("/comments/{id}")
+    public Map<String, Object> editComment(Principal me, @PathVariable String id, @Valid @RequestBody TextBody b) {
+        Comment c = comment(id);
+        if (!me.getName().equals(c.authorId)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Comment not found");
+        if (b.text().strip().length() > 4000) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A comment can have up to 4000 characters");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("text", b.text().strip()).set("editedAt", Instant.now()), Comment.class);
+        return views.comments(List.of(comment(id)), me.getName()).get(0);
+    }
+
+    /** The person who wrote the comment, or the author of the post it is on, can remove it. Replies to it go with it. */
     @DeleteMapping("/posts/{id}/comments/{commentId}")
     public void deleteComment(Principal me, @PathVariable String id, @PathVariable String commentId) {
         Comment c = mongo.findById(commentId, Comment.class);
@@ -168,15 +337,27 @@ public class SocialController {
         if (!me.getName().equals(c.authorId) && !me.getName().equals(post(id).authorId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only remove your own comments or comments on your posts");
         }
-        mongo.remove(Query.query(Criteria.where("_id").is(commentId)), Comment.class);
+        String root = c.rootId == null ? c.id : c.rootId;
+        Map<String, String> parentOf = new HashMap<>();
+        for (Comment r : mongo.find(Query.query(Criteria.where("rootId").is(root)).limit(1000), Comment.class)) parentOf.put(r.id, r.parentId);
+        Set<String> gone = Threads.subtree(parentOf, c.id);
+        mongo.remove(Query.query(Criteria.where("_id").in(gone)), Comment.class);
+        mongo.remove(Query.query(Criteria.where("commentId").in(gone)), CommentLike.class);
     }
 
-    @PostMapping("/posts/{id}/comments")
-    public Map<String, Object> comment(Principal me, @PathVariable String id, @Valid @RequestBody TextBody b) {
-        post(id);
-        Comment c = new Comment();
-        c.postId = id; c.authorId = me.getName(); c.text = b.text();
-        return commentView(mongo.insert(c));
+    @PutMapping("/comments/{id}/like")
+    public Map<String, Object> likeComment(Principal me, @PathVariable String id) {
+        Comment c = comment(id);
+        mongo.upsert(Query.query(Criteria.where("commentId").is(id).and("userId").is(me.getName())),
+                new Update().setOnInsert("createdAt", Instant.now()), CommentLike.class);
+        return views.comments(List.of(c), me.getName()).get(0);
+    }
+
+    @DeleteMapping("/comments/{id}/like")
+    public Map<String, Object> unlikeComment(Principal me, @PathVariable String id) {
+        Comment c = comment(id);
+        mongo.remove(Query.query(Criteria.where("commentId").is(id).and("userId").is(me.getName())), CommentLike.class);
+        return views.comments(List.of(c), me.getName()).get(0);
     }
 
     @GetMapping("/follows/me/following")
@@ -242,6 +423,7 @@ public class SocialController {
     @DeleteMapping("/admin/posts/{id}")
     public void takeDown(@PathVariable String id) {
         mongo.remove(post(id));
+        clearAround(id);
     }
 
     private Post post(String id) {
@@ -250,25 +432,17 @@ public class SocialController {
         return p;
     }
 
+    private Comment comment(String id) {
+        Comment c = mongo.findById(id, Comment.class);
+        if (c == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Comment not found");
+        return c;
+    }
+
     private Query likeOf(String postId, String userId) {
         return Query.query(Criteria.where("postId").is(postId).and("userId").is(userId));
     }
 
     private Map<String, Object> view(Post p, String viewer) {
-        Map<String, Object> out = new HashMap<>();
-        out.put("id", p.id); out.put("authorId", p.authorId); out.put("authorName", names.name(p.authorId)); out.put("kind", p.kind);
-        out.put("text", p.text); out.put("media", p.media); out.put("createdAt", p.createdAt);
-        if (p.editedAt != null) out.put("editedAt", p.editedAt);
-        out.put("likes", mongo.count(Query.query(Criteria.where("postId").is(p.id)), Like.class));
-        out.put("comments", mongo.count(Query.query(Criteria.where("postId").is(p.id)), Comment.class));
-        out.put("liked", mongo.exists(likeOf(p.id, viewer), Like.class));
-        return out;
-    }
-
-    private Map<String, Object> commentView(Comment c) {
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("id", c.id); out.put("postId", c.postId); out.put("authorId", c.authorId);
-        out.put("authorName", names.name(c.authorId)); out.put("text", c.text); out.put("createdAt", c.createdAt);
-        return out;
+        return views.posts(List.of(p), viewer).get(0);
     }
 }
