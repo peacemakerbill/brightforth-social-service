@@ -19,4 +19,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - run: bash ./mvnw -B -ntp verify
+      - name: Fetch Maven (retried, Maven Central sometimes refuses a runner)
+        run: |
+          for i in 1 2 3 4 5; do bash ./mvnw -B -ntp -v && exit 0; echo "Attempt $i failed, waiting"; sleep $((i * 15)); done
+          exit 1
+      - name: Build and test
+        run: bash ./mvnw -B -ntp -Dmaven.wagon.http.retryHandler.count=3 verify
