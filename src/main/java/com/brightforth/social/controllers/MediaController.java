@@ -1,16 +1,23 @@
 package com.brightforth.social.controllers;
 
 import com.brightforth.social.services.Images;
+import com.brightforth.social.storage.Storage;
+import com.brightforth.social.storage.StoredFile;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.security.Principal;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.YearMonth;
 import java.util.Date;
 import java.util.HexFormat;
 import java.util.Map;
 import org.bson.Document;
 import org.bson.types.Binary;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -28,8 +35,11 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Pictures for posts and campaigns. A signed-in person uploads one, gets an id back, and puts the id on a post or a
- * campaign. Anyone with the id can view the picture, the way a picture on a public page can be seen by its address.
+ * Pictures for posts, campaigns and profiles. A signed-in person uploads one, gets an id back, and puts the id on a post, a
+ * campaign or a profile. Anyone with the id can view the picture, the way a picture on a public page can be seen by its address.
+ *
+ * The picture itself is a file in the storage folder (see the Storage tab of the console), and the database keeps who
+ * uploaded it and where it is. Pictures uploaded before files were used are still in the database and are still served.
  */
 @RestController
 @RequestMapping("/api/v1/media")
@@ -39,9 +49,11 @@ public class MediaController {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final MongoTemplate mongo;
+    private final Storage storage;
 
-    public MediaController(MongoTemplate mongo) {
+    public MediaController(MongoTemplate mongo, Storage storage) {
         this.mongo = mongo;
+        this.storage = storage;
     }
 
     @PostMapping
@@ -57,21 +69,47 @@ public class MediaController {
         byte[] raw = new byte[16];
         RANDOM.nextBytes(raw);
         String id = HexFormat.of().formatHex(raw);
-        mongo.insert(new Document("_id", id).append("ownerId", me.getName()).append("type", type)
-                .append("size", bytes.length).append("data", new Binary(bytes)).append("createdAt", new Date()), COLLECTION);
+        StoredFile saved = storage.store(bytes, "media/" + YearMonth.now(), id + "." + extension(type));
+        try {
+            mongo.insert(new Document("_id", id).append("ownerId", me.getName()).append("type", type)
+                    .append("size", bytes.length).append("path", saved.relativePath()).append("sha256", saved.sha256())
+                    .append("createdAt", new Date()), COLLECTION);
+        } catch (RuntimeException e) {
+            storage.delete(saved.relativePath());
+            throw e;
+        }
         return Map.of("id", id, "url", "/api/v1/media/" + id);
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<byte[]> view(@PathVariable String id) {
+    public ResponseEntity<Resource> view(@PathVariable String id) {
         if (!Images.isId(id)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found");
         Document d = mongo.findById(id, Document.class, COLLECTION);
-        if (d == null || !(d.get("data") instanceof Binary data)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found");
+        if (d == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found");
+        Resource body;
+        if (d.getString("path") != null) {
+            Path file = storage.open(d.getString("path"));
+            if (file == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "That picture is no longer in storage");
+            body = new FileSystemResource(file);
+        } else if (d.get("data") instanceof Binary data) {
+            body = new ByteArrayResource(data.getData());
+        } else {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found");
+        }
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(d.getString("type")))
                 .cacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
                 .header("X-Content-Type-Options", "nosniff")
                 .header("Cross-Origin-Resource-Policy", "cross-origin")
-                .body(data.getData());
+                .body(body);
+    }
+
+    private static String extension(String type) {
+        return switch (type) {
+            case "image/jpeg" -> "jpg";
+            case "image/png" -> "png";
+            case "image/gif" -> "gif";
+            default -> "webp";
+        };
     }
 }

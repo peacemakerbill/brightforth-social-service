@@ -51,4 +51,5 @@ boot('social', [
     const rows = await api('social', 'GET', '/api/v1/admin/reports');
     return rows.length ? rows.map(r => h('div', {class: 'card'}, h('span', {class: 'pill'}, r.targetType), h('p', {class: 'text'}, r.reason), h('div', {class: 'muted'}, `target ${r.targetId}  |  from ${r.reporterId}`))) : empty('No reports.');
   }},
+  {title: 'Storage', admin: true, sub: 'Where this service keeps its files. A folder on this machine, or a NAS that is mounted on it.', render: () => storagePanel('social', '/api/v1/admin/storage-settings')},
 ]);

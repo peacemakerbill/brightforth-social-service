@@ -42,6 +42,7 @@ public class SocialController {
     public record ReportBody(@NotBlank String targetType, @NotBlank String targetId, @NotBlank @Size(max = 2000) String reason) {}
 
     private static final int PAGE = 20;
+    private static final java.util.regex.Pattern AVATAR = java.util.regex.Pattern.compile("/api/v1/media/[a-f0-9]{24,32}|https://\\S{1,480}");
     private static final int MOST_PICTURES = 4;
 
     private final MongoTemplate mongo;
@@ -69,7 +70,12 @@ public class SocialController {
     public Profile saveProfile(Principal me, @Valid @RequestBody ProfileBody b) {
         Profile p = new Profile();
         p.id = me.getName(); p.headline = b.headline(); p.bio = b.bio(); p.location = b.location();
-        p.avatarUrl = b.avatarUrl(); p.skills = b.skills() == null ? List.of() : b.skills();
+        String avatar = b.avatarUrl() == null ? "" : b.avatarUrl().trim();
+        if (!avatar.isEmpty() && !AVATAR.matcher(avatar).matches()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use a picture you uploaded here, or a link that starts with https://");
+        }
+        p.avatarUrl = avatar.isEmpty() ? null : avatar;
+        p.skills = b.skills() == null ? List.of() : b.skills();
         return mongo.save(p);
     }
 

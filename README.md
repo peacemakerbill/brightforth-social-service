@@ -147,6 +147,23 @@ Settings are read from environment variables, or from `.env` in the project root
 | `CONSOLE_ENABLED` | no | `true` | Serves the test console at `/console`. **Set to `false` in production** |
 | `AUTH_SERVICE_URL` | production | `http://localhost:9101` | Base URL of the auth service, polled for logged-out sessions |
 
+### File storage
+
+Files are kept in a folder you choose, and the same settings work in every Brightforth service. Each service adds its own folder name, so with the defaults this service writes to `~/MyProjects/file-storage/BrightForth/social`. To use a NAS, mount the share on the machine first, then set `STORAGE_MODE=NETWORK` and the mount path. The service never mounts anything itself, and with `STORAGE_NETWORK_REQUIRE_MOUNT=true` it refuses to write when the share is not mounted, so a dropped share cannot quietly fill the local disk.
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `STORAGE_MODE` | no | `LOCAL` | `LOCAL` for a folder on this machine, `NETWORK` for a mounted share |
+| `STORAGE_ROOT` | no | `~/MyProjects/file-storage/BrightForth` | The shared folder in `LOCAL` mode |
+| `STORAGE_NETWORK_MOUNT_PATH` | in `NETWORK` mode |  | Where the share is mounted, for example `/mnt/nas` |
+| `STORAGE_NETWORK_DIRECTORY` | no | `BrightForth` | The folder inside the share |
+| `STORAGE_NETWORK_REQUIRE_MOUNT` | no | `true` | Refuse to write unless the mount path really is a network share |
+| `STORAGE_NETWORK_PROTOCOL` | no | `SMB` | Only used in the message shown when the share is missing |
+| `STORAGE_ALLOWED_ROOTS` | no | the two folders above | Folders an administrator may choose in the console, separated by commas |
+
+An administrator can also change the folder from the **Storage** tab of the console. The tab has a folder picker and a Test button that creates the folder and writes a small file before anything is saved. A folder chosen there wins over `.env` until **Reset to .env** is pressed. Files saved in an earlier folder are still found after a change, so moving storage never loses a file.
+
+
 ## API
 
 All `/api/v1` endpoints expect `Authorization: Bearer <access token>` unless they are part of signing in. `/internal` endpoints are for other Brightforth services and must not be exposed to the internet.
