@@ -11,6 +11,7 @@ Java 21, Spring Boot 4.2, MongoDB. Runs on port `9102`.
 ## Contents
 
 - [What it does](#what-it-does)
+- [How it works](#how-it-works)
 - [Getting started](#getting-started)
 - [Configuration](#configuration)
 - [API](#api)
@@ -29,6 +30,52 @@ Java 21, Spring Boot 4.2, MongoDB. Runs on port `9102`.
 - Star reviews between members
 - Reports for moderators
 - Per-user data export
+
+<img src="docs/assets/divider.svg" width="100%" alt="">
+
+## How it works
+
+The social service keeps what people say and who they follow. It never stores accounts. It checks each token with the public key from the auth service, so a request costs no extra network call.
+
+### Publishing and reading the feed
+
+<img src="docs/assets/seq-feed.svg" width="100%" alt="Sequence: publish a post and read the feed">
+
+The feed is newest first and arrives 20 posts at a time. Each post comes with its like and comment counts and a `liked` flag for the person asking, so the app can draw the heart without a second call.
+
+### Likes, comments, follows and reviews
+
+<img src="docs/assets/seq-engage.svg" width="100%" alt="Sequence: like, comment and follow">
+
+Likes are idempotent: liking the same post twice counts once, and unliking is a `DELETE` on the same address. Reviews are 1 to 5 stars. Nobody can follow or review themselves.
+
+### Reports and moderation
+
+<img src="docs/assets/seq-report.svg" width="100%" alt="Sequence: report a post and take it down">
+
+Taking a post down also removes its likes and comments, so nothing is left pointing at it.
+
+### What is stored
+
+```mermaid
+erDiagram
+    PROFILE ||--o{ POST : writes
+    POST ||--o{ COMMENT : has
+    POST ||--o{ LIKE : receives
+    PROFILE ||--o{ FOLLOW : follows
+    PROFILE ||--o{ REVIEW : receives
+    POST ||--o{ REPORT : reported
+```
+
+| Collection | Holds | Rules |
+|---|---|---|
+| `profiles` | The details of a person's public profile | One per person |
+| `posts` | Text and `kind` (default `UPDATE`) | Newest first, 20 a page |
+| `comments` | Text on a post | Up to 200 are returned for a post |
+| `likes` | One per person and post | Idempotent |
+| `follows` | Who follows whom | Nobody can follow themselves |
+| `reviews` | A rating from 1 to 5 stars | Nobody can review themselves |
+| `reports` | A post and a reason | Staff dismiss them or remove the post |
 
 ## Getting started
 
