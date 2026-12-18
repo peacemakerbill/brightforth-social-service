@@ -35,6 +35,12 @@
       "type": "java.lang.Boolean",
       "description": "Whether the browser console is served at /console. Turn off in production. Env: CONSOLE_ENABLED.",
       "defaultValue": true
+    },
+    {
+      "name": "AUTH_SERVICE_URL",
+      "type": "java.lang.String",
+      "description": "Base URL of the auth service. It is polled for signed-out sessions, so a token stops working at once after sign-out. Env: AUTH_SERVICE_URL.",
+      "defaultValue": "http://localhost:9101"
     }
   ]
 }
