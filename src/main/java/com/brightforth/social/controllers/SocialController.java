@@ -80,6 +80,12 @@ public class SocialController {
         return out;
     }
 
+    /** The picture each of these people uses, for the ones who have set one. At most 60 ids. */
+    @GetMapping("/profiles/avatars")
+    public Map<String, String> avatars(@RequestParam List<String> ids) {
+        return views.avatars(ids.stream().limit(60).toList());
+    }
+
     @PutMapping("/profiles/me")
     public Profile saveProfile(Principal me, @Valid @RequestBody ProfileBody b) {
         Profile p = new Profile();
