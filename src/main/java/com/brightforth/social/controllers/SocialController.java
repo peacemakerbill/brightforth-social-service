@@ -11,6 +11,7 @@ import com.brightforth.social.models.Report;
 import com.brightforth.social.models.Review;
 import com.brightforth.social.services.Images;
 import com.brightforth.social.services.Names;
+import com.brightforth.social.services.Nearby;
 import com.brightforth.social.services.PostRules;
 import com.brightforth.social.services.PostViews;
 import com.brightforth.social.services.Reactions;
@@ -57,11 +58,13 @@ public class SocialController {
     private final MongoTemplate mongo;
     private final Names names;
     private final PostViews views;
+    private final Nearby nearby;
 
-    public SocialController(MongoTemplate mongo, Names names, PostViews views) {
+    public SocialController(MongoTemplate mongo, Names names, PostViews views, Nearby nearby) {
         this.mongo = mongo;
         this.names = names;
         this.views = views;
+        this.nearby = nearby;
     }
 
     @GetMapping("/profiles/{userId}")
@@ -419,12 +422,58 @@ public class SocialController {
         return out;
     }
 
-    /** People worth following: the most followed and the newest authors, without you and the people you already follow. */
+    /**
+     * People to follow: everyone who is not you and not already followed, the people closest to you first (same city, then
+     * region, then country). If the auth service cannot answer, the most followed and the newest authors are shown instead.
+     */
     @GetMapping("/people/suggested")
-    public List<Map<String, Object>> suggested(Principal me, @RequestParam(defaultValue = "12") int limit) {
-        int most = Math.max(1, Math.min(limit, 30));
+    public List<Map<String, Object>> suggested(Principal me, @RequestParam(defaultValue = "12") int limit,
+                                               @RequestParam(defaultValue = "0") int offset) {
+        int most = Math.max(1, Math.min(limit, 100));
+        int from = Math.max(0, offset);
         Set<String> skip = new java.util.HashSet<>(myFollowing(me));
         skip.add(me.getName());
+        List<Map<String, Object>> near;
+        try {
+            near = nearby.page(me.getName(), skip, most, from);
+        } catch (RuntimeException e) {
+            near = null;
+        }
+        if (near != null) return withProfiles(near);
+        return from == 0 ? popular(skip, most) : List.of();
+    }
+
+    private List<Map<String, Object>> withProfiles(List<Map<String, Object>> people) {
+        List<String> ids = people.stream().map(m -> String.valueOf(m.get("id"))).toList();
+        if (ids.isEmpty()) return List.of();
+        Map<String, Profile> profiles = mongo.find(Query.query(Criteria.where("_id").in(ids)), Profile.class)
+                .stream().collect(Collectors.toMap(x -> x.id, x -> x));
+        Map<String, Integer> counts = new HashMap<>();
+        List<org.bson.Document> pipeline = List.of(
+                new org.bson.Document("$match", new org.bson.Document("followeeId", new org.bson.Document("$in", ids))),
+                new org.bson.Document("$group", new org.bson.Document("_id", "$followeeId").append("n", new org.bson.Document("$sum", 1))));
+        for (org.bson.Document d : mongo.getCollection("follows").aggregate(pipeline)) {
+            if (d.get("_id") != null) counts.put(d.get("_id").toString(), ((Number) d.get("n")).intValue());
+        }
+        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (Map<String, Object> person : people) {
+            String id = String.valueOf(person.get("id"));
+            Profile pr = profiles.get(id);
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("id", id);
+            Object name = person.get("name");
+            m.put("name", name instanceof String s && !s.isBlank() ? s : names.name(id));
+            if (person.get("place") != null) m.put("place", person.get("place"));
+            if (pr != null && pr.avatarUrl != null && !pr.avatarUrl.isBlank()) m.put("avatarUrl", pr.avatarUrl);
+            if (pr != null && pr.headline != null && !pr.headline.isBlank()) m.put("headline", pr.headline);
+            m.put("followers", counts.getOrDefault(id, 0));
+            out.add(m);
+        }
+        return out;
+    }
+
+    /** The most followed and the newest authors, without you and the people you already follow. */
+    private List<Map<String, Object>> popular(Set<String> skip, int most) {
         Set<String> ids = new LinkedHashSet<>();
         List<org.bson.Document> pipeline = List.of(
                 new org.bson.Document("$group", new org.bson.Document("_id", "$followeeId").append("n", new org.bson.Document("$sum", 1))),
@@ -439,20 +488,9 @@ public class SocialController {
         }
         List<String> picked = ids.stream().limit(most).toList();
         if (picked.isEmpty()) return List.of();
-        Map<String, Profile> profiles = mongo.find(Query.query(Criteria.where("_id").in(picked)), Profile.class)
-                .stream().collect(Collectors.toMap(x -> x.id, x -> x));
-        List<Map<String, Object>> out = new java.util.ArrayList<>();
-        for (String id : picked) {
-            Profile pr = profiles.get(id);
-            Map<String, Object> m = new java.util.LinkedHashMap<>();
-            m.put("id", id);
-            m.put("name", names.name(id));
-            if (pr != null && pr.avatarUrl != null && !pr.avatarUrl.isBlank()) m.put("avatarUrl", pr.avatarUrl);
-            if (pr != null && pr.headline != null && !pr.headline.isBlank()) m.put("headline", pr.headline);
-            m.put("followers", mongo.count(Query.query(Criteria.where("followeeId").is(id)), Follow.class));
-            out.add(m);
-        }
-        return out;
+        List<Map<String, Object>> basic = new java.util.ArrayList<>();
+        for (String id : picked) basic.add(Map.of("id", id, "name", names.name(id)));
+        return withProfiles(basic);
     }
 
     @PostMapping("/reviews/{userId}")
