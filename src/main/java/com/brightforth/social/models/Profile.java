@@ -13,6 +13,8 @@ public class Profile {
     public String bio;
     public String location;
     public String avatarUrl;
+    /** The wide picture across the top of the profile. */
+    public String coverUrl;
     public List<String> skills = List.of();
     public Instant createdAt = Instant.now();
 

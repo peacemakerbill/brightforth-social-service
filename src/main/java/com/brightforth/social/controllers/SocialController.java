@@ -45,6 +45,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class SocialController {
     public record ProfileBody(@Size(max = 160) String headline, @Size(max = 3000) String bio, String location,
                               String avatarUrl, List<String> skills) {}
+    public record CoverBody(String coverUrl) {}
     public record PostBody(@Size(max = 10000) String text, List<String> media, String background, String repostOf) {}
     public record CommentBody(@Size(max = 4000) String text, String parentId, String media) {}
     public record TextBody(@NotBlank @Size(max = 10000) String text) {}
@@ -74,6 +75,8 @@ public class SocialController {
         Map<String, Object> out = new HashMap<>();
         out.put("profile", p);
         out.put("name", names.name(userId));
+        String handle = names.username(userId);
+        if (handle != null) out.put("username", handle);
         out.put("posts", mongo.count(Query.query(Criteria.where("authorId").is(userId)), Post.class));
         out.put("followers", mongo.count(Query.query(Criteria.where("followeeId").is(userId)), Follow.class));
         out.put("following", mongo.count(Query.query(Criteria.where("followerId").is(userId)), Follow.class));
@@ -91,14 +94,32 @@ public class SocialController {
 
     @PutMapping("/profiles/me")
     public Profile saveProfile(Principal me, @Valid @RequestBody ProfileBody b) {
+        Profile old = mongo.findById(me.getName(), Profile.class);
         Profile p = new Profile();
         p.id = me.getName(); p.headline = b.headline(); p.bio = b.bio(); p.location = b.location();
+        if (old != null) {
+            p.coverUrl = old.coverUrl;
+            if (old.createdAt != null) p.createdAt = old.createdAt;
+        }
         String avatar = b.avatarUrl() == null ? "" : b.avatarUrl().trim();
         if (!avatar.isEmpty() && !AVATAR.matcher(avatar).matches()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use a picture you uploaded here, or a link that starts with https://");
         }
         p.avatarUrl = avatar.isEmpty() ? null : avatar;
         p.skills = b.skills() == null ? List.of() : b.skills();
+        return mongo.save(p);
+    }
+
+    /** Sets or clears the wide picture across the top of the caller's profile. Nothing else on the profile changes. */
+    @PutMapping("/profiles/me/cover")
+    public Profile saveCover(Principal me, @RequestBody CoverBody b) {
+        String cover = b.coverUrl() == null ? "" : b.coverUrl().trim();
+        if (!cover.isEmpty() && !AVATAR.matcher(cover).matches()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use a picture you uploaded here, or a link that starts with https://");
+        }
+        Profile p = mongo.findById(me.getName(), Profile.class);
+        if (p == null) { p = new Profile(); p.id = me.getName(); }
+        p.coverUrl = cover.isEmpty() ? null : cover;
         return mongo.save(p);
     }
 
@@ -423,15 +444,17 @@ public class SocialController {
     }
 
     /**
-     * People to follow: everyone who is not you and not already followed, the people closest to you first (same city, then
-     * region, then country). If the auth service cannot answer, the most followed and the newest authors are shown instead.
+     * People on Brightforth: everyone except you, the people closest to you first (same city, then region, then country).
+     * Each person says whether you already follow them. If the auth service cannot answer, the most followed and the newest
+     * authors are shown instead.
      */
     @GetMapping("/people/suggested")
     public List<Map<String, Object>> suggested(Principal me, @RequestParam(defaultValue = "12") int limit,
                                                @RequestParam(defaultValue = "0") int offset) {
         int most = Math.max(1, Math.min(limit, 100));
         int from = Math.max(0, offset);
-        Set<String> skip = new java.util.HashSet<>(myFollowing(me));
+        Set<String> followed = new java.util.HashSet<>(myFollowing(me));
+        Set<String> skip = new java.util.HashSet<>();
         skip.add(me.getName());
         List<Map<String, Object>> near;
         try {
@@ -439,11 +462,21 @@ public class SocialController {
         } catch (RuntimeException e) {
             near = null;
         }
-        if (near != null) return withProfiles(near);
-        return from == 0 ? popular(skip, most) : List.of();
+        if (near != null) return withProfiles(near, followed);
+        return from == 0 ? popular(skip, most, followed) : List.of();
     }
 
-    private List<Map<String, Object>> withProfiles(List<Map<String, Object>> people) {
+    /** The name, username, pictures, headline and follower count of up to 60 people, for lists the app already has ids for. */
+    @GetMapping("/people/cards")
+    public List<Map<String, Object>> cards(Principal me, @RequestParam List<String> ids) {
+        List<Map<String, Object>> basic = new java.util.ArrayList<>();
+        for (String id : ids.stream().filter(x -> x != null && !x.isBlank()).distinct().limit(60).toList()) {
+            basic.add(Map.of("id", id));
+        }
+        return withProfiles(basic, new java.util.HashSet<>(myFollowing(me)));
+    }
+
+    private List<Map<String, Object>> withProfiles(List<Map<String, Object>> people, Set<String> followed) {
         List<String> ids = people.stream().map(m -> String.valueOf(m.get("id"))).toList();
         if (ids.isEmpty()) return List.of();
         Map<String, Profile> profiles = mongo.find(Query.query(Criteria.where("_id").in(ids)), Profile.class)
@@ -463,8 +496,13 @@ public class SocialController {
             m.put("id", id);
             Object name = person.get("name");
             m.put("name", name instanceof String s && !s.isBlank() ? s : names.name(id));
+            Object handle = person.get("username");
+            String username = handle instanceof String h && !h.isBlank() ? h : names.username(id);
+            if (username != null) m.put("username", username);
             if (person.get("place") != null) m.put("place", person.get("place"));
             if (pr != null && pr.avatarUrl != null && !pr.avatarUrl.isBlank()) m.put("avatarUrl", pr.avatarUrl);
+            if (pr != null && pr.coverUrl != null && !pr.coverUrl.isBlank()) m.put("coverUrl", pr.coverUrl);
+            m.put("following", followed.contains(id));
             if (pr != null && pr.headline != null && !pr.headline.isBlank()) m.put("headline", pr.headline);
             m.put("followers", counts.getOrDefault(id, 0));
             out.add(m);
@@ -472,8 +510,8 @@ public class SocialController {
         return out;
     }
 
-    /** The most followed and the newest authors, without you and the people you already follow. */
-    private List<Map<String, Object>> popular(Set<String> skip, int most) {
+    /** The most followed and the newest authors, without you. */
+    private List<Map<String, Object>> popular(Set<String> skip, int most, Set<String> followed) {
         Set<String> ids = new LinkedHashSet<>();
         List<org.bson.Document> pipeline = List.of(
                 new org.bson.Document("$group", new org.bson.Document("_id", "$followeeId").append("n", new org.bson.Document("$sum", 1))),
@@ -490,7 +528,7 @@ public class SocialController {
         if (picked.isEmpty()) return List.of();
         List<Map<String, Object>> basic = new java.util.ArrayList<>();
         for (String id : picked) basic.add(Map.of("id", id, "name", names.name(id)));
-        return withProfiles(basic);
+        return withProfiles(basic, followed);
     }
 
     @PostMapping("/reviews/{userId}")
@@ -498,7 +536,10 @@ public class SocialController {
         if (me.getName().equals(userId)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot review yourself");
         Review r = new Review();
         r.authorId = me.getName(); r.subjectId = userId; r.stars = b.stars(); r.text = b.text();
-        return mongo.insert(r);
+        Review old = mongo.findOne(Query.query(Criteria.where("authorId").is(r.authorId).and("subjectId").is(userId)), Review.class);
+        if (old == null) return mongo.insert(r);
+        old.stars = r.stars; old.text = r.text; old.createdAt = Instant.now();
+        return mongo.save(old);
     }
 
     @PostMapping("/reports")
