@@ -74,6 +74,9 @@ public class SocialController {
         out.put("posts", mongo.count(Query.query(Criteria.where("authorId").is(userId)), Post.class));
         out.put("followers", mongo.count(Query.query(Criteria.where("followeeId").is(userId)), Follow.class));
         out.put("following", mongo.count(Query.query(Criteria.where("followerId").is(userId)), Follow.class));
+        List<String> postIds = mongo.find(Query.query(Criteria.where("authorId").is(userId)).limit(5000), Post.class)
+                .stream().map(x -> x.id).toList();
+        out.put("likes", postIds.isEmpty() ? 0L : mongo.count(Query.query(Criteria.where("postId").in(postIds)), Like.class));
         return out;
     }
 
@@ -391,8 +394,59 @@ public class SocialController {
     }
 
     @GetMapping("/reviews/{userId}")
-    public List<Review> reviews(@PathVariable String userId) {
-        return mongo.find(Query.query(Criteria.where("subjectId").is(userId)).limit(200), Review.class);
+    public List<Map<String, Object>> reviews(@PathVariable String userId) {
+        List<Review> rows = mongo.find(Query.query(Criteria.where("subjectId").is(userId))
+                .with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(200), Review.class);
+        Map<String, String> avatars = views.avatars(rows.stream().map(r -> r.authorId).collect(Collectors.toSet()));
+        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (Review r : rows) {
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("id", r.id);
+            m.put("authorId", r.authorId);
+            m.put("authorName", names.name(r.authorId));
+            if (avatars.get(r.authorId) != null) m.put("authorAvatar", avatars.get(r.authorId));
+            m.put("stars", r.stars);
+            m.put("text", r.text == null ? "" : r.text);
+            m.put("createdAt", r.createdAt);
+            out.add(m);
+        }
+        return out;
+    }
+
+    /** People worth following: the most followed and the newest authors, without you and the people you already follow. */
+    @GetMapping("/people/suggested")
+    public List<Map<String, Object>> suggested(Principal me, @RequestParam(defaultValue = "12") int limit) {
+        int most = Math.max(1, Math.min(limit, 30));
+        Set<String> skip = new java.util.HashSet<>(myFollowing(me));
+        skip.add(me.getName());
+        Set<String> ids = new LinkedHashSet<>();
+        List<org.bson.Document> pipeline = List.of(
+                new org.bson.Document("$group", new org.bson.Document("_id", "$followeeId").append("n", new org.bson.Document("$sum", 1))),
+                new org.bson.Document("$sort", new org.bson.Document("n", -1)),
+                new org.bson.Document("$limit", 60));
+        for (org.bson.Document d : mongo.getCollection("follows").aggregate(pipeline)) {
+            Object id = d.get("_id");
+            if (id != null && !skip.contains(id.toString())) ids.add(id.toString());
+        }
+        for (Post p : mongo.find(new Query().with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(80), Post.class)) {
+            if (p.authorId != null && !skip.contains(p.authorId)) ids.add(p.authorId);
+        }
+        List<String> picked = ids.stream().limit(most).toList();
+        if (picked.isEmpty()) return List.of();
+        Map<String, Profile> profiles = mongo.find(Query.query(Criteria.where("_id").in(picked)), Profile.class)
+                .stream().collect(Collectors.toMap(x -> x.id, x -> x));
+        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (String id : picked) {
+            Profile pr = profiles.get(id);
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("id", id);
+            m.put("name", names.name(id));
+            if (pr != null && pr.avatarUrl != null && !pr.avatarUrl.isBlank()) m.put("avatarUrl", pr.avatarUrl);
+            if (pr != null && pr.headline != null && !pr.headline.isBlank()) m.put("headline", pr.headline);
+            m.put("followers", mongo.count(Query.query(Criteria.where("followeeId").is(id)), Follow.class));
+            out.add(m);
+        }
+        return out;
     }
 
     @PostMapping("/reviews/{userId}")

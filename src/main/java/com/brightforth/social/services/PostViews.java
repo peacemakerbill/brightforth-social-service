@@ -5,6 +5,7 @@ import com.brightforth.social.models.Comment;
 import com.brightforth.social.models.CommentLike;
 import com.brightforth.social.models.Like;
 import com.brightforth.social.models.Post;
+import com.brightforth.social.models.Profile;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -50,6 +51,17 @@ public class PostViews {
         return out;
     }
 
+    /** The picture each person uses, for the ids that have set one. */
+    public Map<String, String> avatars(Collection<String> userIds) {
+        Map<String, String> out = new HashMap<>();
+        List<String> ids = userIds.stream().filter(x -> x != null).distinct().toList();
+        if (ids.isEmpty()) return out;
+        for (Profile p : mongo.find(Query.query(Criteria.where("_id").in(ids)), Profile.class)) {
+            if (p.avatarUrl != null && !p.avatarUrl.isBlank()) out.put(p.id, p.avatarUrl);
+        }
+        return out;
+    }
+
     public List<Map<String, Object>> posts(List<Post> posts, String viewer) {
         return posts(posts, viewer, true);
     }
@@ -67,6 +79,10 @@ public class PostViews {
         posts.forEach(p -> mediaIds.addAll(p.media));
         originals.values().forEach(p -> mediaIds.addAll(p.media));
         Map<String, String> types = mediaTypes(mediaIds);
+        Set<String> authorIds = new LinkedHashSet<>();
+        posts.forEach(p -> authorIds.add(p.authorId));
+        originals.values().forEach(p -> authorIds.add(p.authorId));
+        Map<String, String> avatars = avatars(authorIds);
 
         Map<String, Map<String, Long>> reactions = reactionCounts(ids);
         Map<String, Long> comments = countBy("comments", "postId", ids, null);
@@ -81,7 +97,7 @@ public class PostViews {
 
         List<Map<String, Object>> out = new ArrayList<>();
         for (Post p : posts) {
-            Map<String, Object> m = body(p, types);
+            Map<String, Object> m = body(p, types, avatars);
             Map<String, Long> rx = reactions.getOrDefault(p.id, Map.of());
             m.put("likes", rx.values().stream().mapToLong(Long::longValue).sum());
             m.put("reactions", rx);
@@ -95,7 +111,7 @@ public class PostViews {
             m.put("bookmarked", saved.contains(p.id));
             if (p.repostOf != null) {
                 Post o = originals.get(p.repostOf);
-                m.put("original", o == null ? Map.of("deleted", true) : body(o, types));
+                m.put("original", o == null ? Map.of("deleted", true) : body(o, types, avatars));
             }
             out.add(m);
         }
@@ -115,11 +131,12 @@ public class PostViews {
     }
 
     /** What every copy of a post shows: who wrote it and what it says. */
-    private Map<String, Object> body(Post p, Map<String, String> types) {
+    private Map<String, Object> body(Post p, Map<String, String> types, Map<String, String> avatars) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", p.id);
         m.put("authorId", p.authorId);
         m.put("authorName", names.name(p.authorId));
+        if (avatars.get(p.authorId) != null) m.put("authorAvatar", avatars.get(p.authorId));
         m.put("kind", p.kind == null ? "UPDATE" : p.kind);
         m.put("text", p.text == null ? "" : p.text);
         if (p.background != null) m.put("background", p.background);
@@ -156,6 +173,7 @@ public class PostViews {
                 : mongo.find(Query.query(Criteria.where("_id").in(new ArrayList<>(parentIds))), Comment.class).stream()
                         .collect(Collectors.toMap(c -> c.id, c -> c.authorId));
         Map<String, String> types = mediaTypes(list.stream().map(c -> c.media).filter(x -> x != null).toList());
+        Map<String, String> avatars = avatars(list.stream().map(c -> c.authorId).collect(Collectors.toSet()));
 
         List<Map<String, Object>> out = new ArrayList<>();
         for (Comment c : list) {
@@ -164,6 +182,7 @@ public class PostViews {
             m.put("postId", c.postId);
             m.put("authorId", c.authorId);
             m.put("authorName", names.name(c.authorId));
+            if (avatars.get(c.authorId) != null) m.put("authorAvatar", avatars.get(c.authorId));
             m.put("text", c.text == null ? "" : c.text);
             m.put("createdAt", c.createdAt);
             if (c.editedAt != null) m.put("editedAt", c.editedAt);
