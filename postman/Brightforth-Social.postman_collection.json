@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Brightforth Social",
-    "description": "brightforth-social-service. Set email and password in the collection variables, run Login, then call anything. Admin requests need an admin login. Keep internalApiKey in your local copy only.",
+    "description": "brightforth-social-service on port 9102. Posts, comments, follows, bookmarks, profiles with cover photos, reviews, reports, media and admin tools of brightforth-social-service. Set email and password in the collection variables, run Login first, then call anything. Admin requests need an account with the role shown in each request's description. The internal API key belongs in your local copy only. Requests added from the code say who may call them and, where the answer is a typed object, carry an example of its shape.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -73,6 +73,26 @@
     },
     {
       "key": "mpesaCallbackSecret",
+      "value": ""
+    },
+    {
+      "key": "idsId",
+      "value": ""
+    },
+    {
+      "key": "mediaId",
+      "value": ""
+    },
+    {
+      "key": "reportId",
+      "value": ""
+    },
+    {
+      "key": "commentId",
+      "value": ""
+    },
+    {
+      "key": "type",
       "value": ""
     }
   ],
@@ -149,7 +169,7 @@
         "url": "{{baseUrl}}/api/v1/posts",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"text\": \"Hello Brightforth\",\n  \"kind\": \"UPDATE\",\n  \"media\": []\n}",
+          "raw": "{\n  \"text\": \"Hello Brightforth\",\n  \"media\": []\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -328,6 +348,720 @@
         "header": [],
         "url": "{{baseUrl}}/api/v1/admin/reports"
       }
+    },
+    {
+      "name": "Privacy",
+      "item": [
+        {
+          "name": "Export",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/privacy/export",
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "Internal",
+      "item": [
+        {
+          "name": "Pictures",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/internal/profiles/pictures",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ids\": \"{{idsId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Takes {\"ids\": [...]}. Service to service call. Send the internal API key."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Media",
+      "item": [
+        {
+          "name": "Upload",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/media",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "View",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/media/{{mediaId}}",
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "No sign-in needed."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin posts",
+      "item": [
+        {
+          "name": "Take down",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/posts/{{postId}}",
+            "description": "Needs the role: MODERATOR or ADMIN."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin reports",
+      "item": [
+        {
+          "name": "Dismiss report",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/reports/{{reportId}}",
+            "description": "Needs the role: MODERATOR or ADMIN."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Bookmarks",
+      "item": [
+        {
+          "name": "Bookmarks",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/bookmarks?",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookmarks"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "The posts this person saved, the most recently saved first."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Comments",
+      "item": [
+        {
+          "name": "Edit comment",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/comments/{{commentId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Hello from Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Unlike comment",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/comments/{{commentId}}/like",
+            "description": ""
+          }
+        },
+        {
+          "name": "Like comment",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/comments/{{commentId}}/like",
+            "description": ""
+          }
+        },
+        {
+          "name": "Replies",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/comments/{{commentId}}/replies",
+            "description": "Every reply in the thread that starts at this comment, oldest first."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Follows",
+      "item": [
+        {
+          "name": "My followers",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/follows/me/followers",
+            "description": ""
+          }
+        },
+        {
+          "name": "My following",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/follows/me/following",
+            "description": ""
+          }
+        },
+        {
+          "name": "Follow status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/follows/{{userId}}/status",
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "People",
+      "item": [
+        {
+          "name": "Cards",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/people/cards?ids=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "people",
+                "cards"
+              ],
+              "query": [
+                {
+                  "key": "ids",
+                  "value": "",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "The name, username, pictures, headline and follower count of up to 60 people, for lists the app already has ids for."
+          }
+        },
+        {
+          "name": "Suggested",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/people/suggested?",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "people",
+                "suggested"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "12",
+                  "disabled": true
+                },
+                {
+                  "key": "offset",
+                  "value": "0",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "People on Brightforth: everyone except you, the people closest to you first (same city, then region, then country)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Posts",
+      "item": [
+        {
+          "name": "One",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/posts/{{postId}}",
+            "description": ""
+          }
+        },
+        {
+          "name": "Edit",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/posts/{{postId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Hello from Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Unbookmark",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/posts/{{postId}}/bookmark",
+            "description": ""
+          }
+        },
+        {
+          "name": "Bookmark",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/posts/{{postId}}/bookmark",
+            "description": ""
+          }
+        },
+        {
+          "name": "Delete comment",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/posts/{{postId}}/comments/{{commentId}}",
+            "description": "The person who wrote the comment, or the author of the post it is on, can remove it."
+          }
+        },
+        {
+          "name": "Reaction",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/posts/{{postId}}/reaction/{{type}}",
+            "description": ""
+          }
+        },
+        {
+          "name": "Undo repost",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/posts/{{postId}}/repost",
+            "description": ""
+          }
+        },
+        {
+          "name": "Repost",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/posts/{{postId}}/repost",
+            "description": "Shares a post as it is."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Profiles",
+      "item": [
+        {
+          "name": "Avatars",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/profiles/avatars?ids=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "profiles",
+                "avatars"
+              ],
+              "query": [
+                {
+                  "key": "ids",
+                  "value": "",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "The picture each of these people uses, for the ones who have set one."
+          }
+        },
+        {
+          "name": "Save cover",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/profiles/me/cover",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"coverUrl\": \"https://example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Sets or clears the wide picture across the top of the caller's profile."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "item": [
+        {
+          "name": "Posts of",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/{{userId}}/posts?",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "{{userId}}",
+                "posts"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin storage settings",
+      "item": [
+        {
+          "name": "View",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/storage-settings",
+            "description": "Needs the role: ADMIN."
+          },
+          "response": [
+            {
+              "name": "Example response (shape)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/v1/admin/storage-settings"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"allowedRoots\": [\n    \"string\"\n  ],\n  \"attachments\": {\n    \"source\": \"string\",\n    \"mode\": \"string\",\n    \"root\": \"string\",\n    \"networkMountPath\": \"string\",\n    \"networkDirectory\": \"string\",\n    \"networkRequireMount\": false,\n    \"location\": \"string\",\n    \"ready\": false,\n    \"problem\": \"string\",\n    \"freeMb\": 1,\n    \"env\": {\n      \"mode\": \"string\",\n      \"root\": \"string\",\n      \"networkMountPath\": \"string\",\n      \"networkDirectory\": \"string\",\n      \"networkRequireMount\": false\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Reset",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/storage-settings/attachments",
+            "description": "Needs the role: ADMIN."
+          },
+          "response": [
+            {
+              "name": "Example response (shape)",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": "{{baseUrl}}/api/v1/admin/storage-settings/attachments"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"allowedRoots\": [\n    \"string\"\n  ],\n  \"attachments\": {\n    \"source\": \"string\",\n    \"mode\": \"string\",\n    \"root\": \"string\",\n    \"networkMountPath\": \"string\",\n    \"networkDirectory\": \"string\",\n    \"networkRequireMount\": false,\n    \"location\": \"string\",\n    \"ready\": false,\n    \"problem\": \"string\",\n    \"freeMb\": 1,\n    \"env\": {\n      \"mode\": \"string\",\n      \"root\": \"string\",\n      \"networkMountPath\": \"string\",\n      \"networkDirectory\": \"string\",\n      \"networkRequireMount\": false\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Save",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/storage-settings/attachments",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Needs the role: ADMIN."
+          },
+          "response": [
+            {
+              "name": "Example response (shape)",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": "{{baseUrl}}/api/v1/admin/storage-settings/attachments"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"allowedRoots\": [\n    \"string\"\n  ],\n  \"attachments\": {\n    \"source\": \"string\",\n    \"mode\": \"string\",\n    \"root\": \"string\",\n    \"networkMountPath\": \"string\",\n    \"networkDirectory\": \"string\",\n    \"networkRequireMount\": false,\n    \"location\": \"string\",\n    \"ready\": false,\n    \"problem\": \"string\",\n    \"freeMb\": 1,\n    \"env\": {\n      \"mode\": \"string\",\n      \"root\": \"string\",\n      \"networkMountPath\": \"string\",\n      \"networkDirectory\": \"string\",\n      \"networkRequireMount\": false\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Check",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/storage-settings/attachments/check",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Tries the settings without saving them. Needs the role: ADMIN."
+          },
+          "response": [
+            {
+              "name": "Example response (shape)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": "{{baseUrl}}/api/v1/admin/storage-settings/attachments/check"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"ok\": false,\n  \"problem\": \"string\",\n  \"location\": \"string\",\n  \"freeMb\": 1\n}"
+            }
+          ]
+        },
+        {
+          "name": "Browse",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/storage-settings/browse?",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "storage-settings",
+                "browse"
+              ],
+              "query": [
+                {
+                  "key": "path",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "The folders inside path. Needs the role: ADMIN."
+          },
+          "response": [
+            {
+              "name": "Example response (shape)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/v1/admin/storage-settings/browse?"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"path\": \"string\",\n  \"parent\": \"string\",\n  \"top\": false,\n  \"exists\": false,\n  \"canCreate\": false,\n  \"writable\": false,\n  \"freeMb\": 1,\n  \"truncated\": false,\n  \"folders\": [\n    {\n      \"name\": \"Jane Wanjiru\",\n      \"path\": \"string\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Create folder",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/storage-settings/folders",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Makes a folder from the picker and returns it, ready to open. Needs the role: ADMIN."
+          },
+          "response": [
+            {
+              "name": "Example response (shape)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": "{{baseUrl}}/api/v1/admin/storage-settings/folders"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"path\": \"string\",\n  \"parent\": \"string\",\n  \"top\": false,\n  \"exists\": false,\n  \"canCreate\": false,\n  \"writable\": false,\n  \"freeMb\": 1,\n  \"truncated\": false,\n  \"folders\": [\n    {\n      \"name\": \"Jane Wanjiru\",\n      \"path\": \"string\"\n    }\n  ]\n}"
+            }
+          ]
+        }
+      ]
     }
   ]
 }
