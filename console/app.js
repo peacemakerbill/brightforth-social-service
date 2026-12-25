@@ -27,13 +27,7 @@ boot('social', [
       ...(rows.length ? rows.map(postCard) : [empty('No posts on this page.')]),
       h('div', {class: 'row'}, page > 0 ? btn('Newer', () => { page--; refresh(); }, 'alt') : null, rows.length === 20 ? btn('Older', () => { page++; refresh(); }, 'alt') : null)];
   }},
-  {title: 'My public profile', sub: 'What other people see.', render: async () => {
-    const r = await api('social', 'GET', `/api/v1/profiles/${store.user.id}`), p = r.profile;
-    return [h('div', {class: 'balance'}, h('b', {}, store.user.name), `${r.followers} followers  |  ${r.following} following`),
-      form('Edit', [{name: 'headline', label: 'Headline', value: p.headline}, {name: 'location', label: 'Location', value: p.location}, {name: 'avatarUrl', label: 'Avatar link', value: p.avatarUrl},
-        {name: 'skills', label: 'Skills, separated by commas', value: (p.skills || []).join(', ')}, {name: 'bio', label: 'About you', type: 'textarea', value: p.bio}], 'Save',
-        async v => { await api('social', 'PUT', '/api/v1/profiles/me', {...v, skills: list(v.skills)}); toast('Saved'); })];
-  }},
+  {title: 'Profile', sub: 'Who you are on Brightforth.', render: profilePage},
   {title: 'People', sub: 'Look someone up by user ID, follow them, read or leave reviews.', render: () => {
     const out = h('div', {});
     const open = async id => {
