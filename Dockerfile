@@ -6,7 +6,7 @@ COPY console console
 RUN mvn -B -q -DskipTests package
 
 FROM eclipse-temurin:21-jre
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && apt-get clean
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ghostscript && apt-get clean
 WORKDIR /app
 COPY --from=build /build/target/brightforth-social-service-1.0.0.jar app.jar
 USER 65534

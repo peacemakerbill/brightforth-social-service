@@ -111,25 +111,29 @@ public class VideoStudio {
      * and music is an audio file to add (null for none). Both are names inside the folder.
      */
     public Path render(Path dir, String video, int width, int height, boolean sound, Plan plan, String overlay,
-                       String music) throws IOException {
+                       String music, long mostBytes) throws IOException {
         if (plan.reverse() && plan.outSeconds() > 60) {
             throw new IOException("Only a video of up to 60 seconds can be played backwards");
         }
         if (plan.matrix() != null) Files.writeString(dir.resolve("grade.cube"), cube(plan.matrix()));
-        run(dir, 900, command(video, width, height, sound, plan, overlay, music));
+        run(dir, 900, command(video, width, height, sound, plan, overlay, music, mostBytes));
         return dir.resolve("out.mp4");
     }
 
-    List<String> command(String video, int width, int height, boolean sound, Plan plan, String overlay, String music) {
+    List<String> command(String video, int width, int height, boolean sound, Plan plan, String overlay, String music,
+                         long mostBytes) {
         boolean sideways = plan.quarters() % 2 == 1;
         double turnedW = sideways ? height : width;
         double turnedH = sideways ? width : height;
         double cropW = turnedW * plan.wide();
         double cropH = turnedH * plan.high();
-        double shrink = Math.min(1, LONGEST_SIDE / Math.max(cropW, cropH));
+        double length = plan.outSeconds();
+        // The bit rate that keeps the finished file under the upload limit. A low rate gets a smaller picture.
+        long rate = (long) Math.max(150, Math.min(4000, mostBytes * 8 * 0.9 / Math.max(1, length) / 1000 - 160));
+        int side = rate >= 1000 ? LONGEST_SIDE : rate >= 500 ? 854 : 640;
+        double shrink = Math.min(1, side / Math.max(cropW, cropH));
         int w = even(cropW * shrink);
         int h = even(cropH * shrink);
-        double length = plan.outSeconds();
 
         List<String> video1 = new ArrayList<>();
         video1.add("setpts=(PTS-STARTPTS)/" + number(plan.speed()));
@@ -216,8 +220,6 @@ public class VideoStudio {
 
         c.addAll(List.of("-filter_complex", graph.toString(), "-map", "[v]"));
         if (audio != null) c.addAll(List.of("-map", "[" + audio + "]", "-c:a", "aac", "-b:a", "128k", "-ac", "2"));
-        // The bit rate is capped so that a long video still fits the upload limit.
-        long rate = (long) Math.max(500, Math.min(4000, 340_000 / Math.max(1, length)));
         c.addAll(List.of("-c:v", "libx264", "-preset", "veryfast", "-crf", "25", "-maxrate", rate + "k", "-bufsize",
                 (rate * 2) + "k", "-t", number(length), "-movflags", "+faststart", "-y", "out.mp4"));
         return c;

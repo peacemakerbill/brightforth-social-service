@@ -19,7 +19,7 @@ How to read the tables:
 - [Follows](#follows) (5)
 - [Health](#health) (1)
 - [Internal (service to service)](#internal-service-to-service) (1)
-- [Media](#media) (4)
+- [Media](#media) (5)
 - [People](#people) (2)
 - [Posts](#posts) (14)
 - [Privacy](#privacy) (1)
@@ -101,6 +101,7 @@ How to read the tables:
 |---|---|---|---|---|
 | `POST` | `/api/v1/media` | signed in | Upload. | multipart: `file` |
 | `GET` | `/api/v1/media/{id}` | public | View. |  |
+| `POST` | `/api/v1/media/compress` | signed in | Make a file smaller. | multipart: `file`, `target` |
 | `POST` | `/api/v1/media/video/open` | signed in | Read a video for editing. | multipart: `file` |
 | `POST` | `/api/v1/media/video/render` | signed in | Render the edited video. | multipart: `job`, `start`, `end`, `speed`, `overlay`, `music` |
 

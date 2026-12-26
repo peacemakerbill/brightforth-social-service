@@ -2,7 +2,8 @@ package com.brightforth.social.services;
 
 /** Decides whether uploaded bytes are a video we are willing to serve, by looking at the bytes and not the file name. */
 public final class Videos {
-    public static final int MAX_BYTES = 60 * 1024 * 1024;
+    /** The most a stored video can ever be. The administrator's limit is usually lower. */
+    public static final int MAX_BYTES = 200 * 1024 * 1024;
 
     private Videos() {}
 

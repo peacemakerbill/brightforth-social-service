@@ -1,6 +1,7 @@
 package com.brightforth.social.controllers;
 
 import com.brightforth.social.services.Images;
+import com.brightforth.social.services.UploadLimit;
 import com.brightforth.social.services.Videos;
 import com.brightforth.social.storage.Storage;
 import com.brightforth.social.storage.StoredFile;
@@ -52,8 +53,10 @@ public class MediaController {
 
     private final MongoTemplate mongo;
     private final Storage storage;
+    private final UploadLimit limit;
 
-    public MediaController(MongoTemplate mongo, Storage storage) {
+    public MediaController(MongoTemplate mongo, Storage storage, UploadLimit limit) {
+        this.limit = limit;
         this.mongo = mongo;
         this.storage = storage;
     }
@@ -71,11 +74,10 @@ public class MediaController {
             throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Upload a JPEG, PNG, GIF or WebP picture, or an MP4, MOV or WebM video");
         }
         String type = video != null ? video : image;
-        if (video != null && file.getSize() > Videos.MAX_BYTES) {
-            throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "That video is bigger than 60 MB");
-        }
-        if (video == null && file.getSize() > Images.MAX_BYTES) {
-            throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "That picture is bigger than 5 MB");
+        long most = video != null ? limit.bytes(Videos.MAX_BYTES) : limit.bytes(Images.MAX_BYTES);
+        if (file.getSize() > most) {
+            throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE,
+                    (video != null ? "That video is bigger than " : "That picture is bigger than ") + UploadLimit.say(most));
         }
         long recent = mongo.count(Query.query(Criteria.where("ownerId").is(me.getName())
                 .and("createdAt").gt(Date.from(Instant.now().minus(Duration.ofHours(1))))), COLLECTION);
@@ -87,7 +89,7 @@ public class MediaController {
         StoredFile saved;
         if (video != null) {
             try (InputStream in = file.getInputStream()) {
-                saved = storage.store(in, "media/" + YearMonth.now(), name, Videos.MAX_BYTES);
+                saved = storage.store(in, "media/" + YearMonth.now(), name, most);
             }
         } else {
             saved = storage.store(file.getBytes(), "media/" + YearMonth.now(), name);

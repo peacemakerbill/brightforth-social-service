@@ -1,5 +1,6 @@
 package com.brightforth.social.controllers;
 
+import com.brightforth.social.services.UploadLimit;
 import com.brightforth.social.services.VideoStudio;
 import com.brightforth.social.services.Videos;
 import java.io.IOException;
@@ -45,24 +46,30 @@ import org.springframework.web.server.ResponseStatusException;
 public class VideoEditController {
     private static final Logger log = LoggerFactory.getLogger(VideoEditController.class);
     private static final SecureRandom RANDOM = new SecureRandom();
+    /** A source may be far bigger than the upload limit, because rendering brings it down. */
+    private static final long MOST_SOURCE = 500L * 1024 * 1024;
+    private static final long MOST_OUTPUT = 200L * 1024 * 1024;
     private static final long MOST_MUSIC = 20L * 1024 * 1024;
     private static final long MOST_OVERLAY = 12L * 1024 * 1024;
 
     private final VideoStudio studio;
     private final Path work;
+    private final UploadLimit limit;
     private final Semaphore busy = new Semaphore(2);
 
     public VideoEditController(@Value("${video.ffmpeg:ffmpeg}") String ffmpeg,
                                @Value("${video.ffprobe:ffprobe}") String ffprobe,
-                               @Value("${video.work-dir:${java.io.tmpdir}/brightforth-video}") String work) {
+                               @Value("${video.work-dir:${java.io.tmpdir}/brightforth-video}") String work,
+                               UploadLimit limit) {
+        this.limit = limit;
         this.studio = new VideoStudio(ffmpeg, ffprobe);
         this.work = Path.of(work);
     }
 
     @PostMapping("/open")
     public Map<String, Object> open(Principal me, @RequestParam("file") MultipartFile file) throws IOException {
-        if (file.isEmpty() || file.getSize() > Videos.MAX_BYTES) {
-            throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "Choose a video of up to 60 MB");
+        if (file.isEmpty() || file.getSize() > MOST_SOURCE) {
+            throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "Choose a video of up to 500 MB");
         }
         byte[] head;
         try (InputStream in = file.getInputStream()) {
@@ -152,7 +159,7 @@ public class VideoEditController {
         turn();
         try {
             Path out = studio.render(dir, "source", Integer.parseInt(facts[0]), Integer.parseInt(facts[1]),
-                    Boolean.parseBoolean(facts[3]), plan, top1, song);
+                    Boolean.parseBoolean(facts[3]), plan, top1, song, limit.bytes(MOST_OUTPUT));
             Files.setLastModifiedTime(dir, FileTime.from(Instant.now()));
             return ResponseEntity.ok().contentType(MediaType.parseMediaType("video/mp4"))
                     .body(new FileSystemResource(out));
