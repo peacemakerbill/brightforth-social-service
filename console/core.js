@@ -130,6 +130,7 @@ async function askOne(title, label, {text = '', type = 'text', ok = 'Continue', 
 const SECRET_KEYS = /password|token|idNumber/i;
 const redact = v => JSON.parse(JSON.stringify(v ?? null), (k, x) => SECRET_KEYS.test(k) && x ? '***' : x);
 function logCall(method, path, status, req, res) {
+  if (quietCalls) return;
   const d = h('details', {},
     h('summary', {}, h('span', {class: status && status < 400 ? 'ok' : 'bad'}, String(status || 'ERR')), ` ${method} ${path}`),
     req != null ? h('pre', {}, 'request\n' + JSON.stringify(redact(req), null, 2)) : null,
@@ -1620,6 +1621,7 @@ async function show(i) {
   document.getElementById('main').replaceChildren(h('h2', {}, t.title), h('p', {class: 'sub'}, t.sub || ''), body);
   try { const out = [].concat(await t.render()); body.replaceChildren(...out); }
   catch (e) { body.replaceChildren(empty(e.message)); }
+  keepFresh(i, t, body);
 }
 const refresh = () => show(current);
 const visibleTabs = () => TABS.filter(t => !t.admin || store.user?.role === 'ADMIN' || (t.roles || []).includes(store.user?.role));
@@ -1720,4 +1722,39 @@ async function boot(service, tabs) {
   }
   document.body.classList.add('signedout');
   loginScreen(start);
+}
+/* The open page keeps itself current. It holds still while you are typing, have a box or a row open, are playing
+   something, or have moved on to another view inside the page. */
+let quietCalls = false, live = null;
+function keepFresh(i, tab, body) {
+  if (live) { clearInterval(live.timer); live.watch.disconnect(); live = null; }
+  if (cleanup) return; // The page already follows its own changes.
+  const mine = live = {touched: false, busy: false};
+  mine.watch = new MutationObserver(() => { mine.touched = true; });
+  const watch = () => mine.watch.observe(body, {childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['open', 'hidden']});
+  // Names and pictures that arrive late are allowed to settle before changes count as yours.
+  setTimeout(() => { if (live === mine) watch(); }, 2500);
+  body.addEventListener('input', () => { mine.touched = true; });
+  const same = node => node.innerHTML.replace(/blob:[^"')]+/g, 'blob:');
+  const busyHere = () => document.querySelector('.modal') || body.querySelector('details[open]')
+    || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')
+    || [...body.querySelectorAll('video, audio')].some(m => !m.paused);
+  mine.timer = setInterval(async () => {
+    if (live !== mine || mine.busy || mine.touched || document.hidden || !body.isConnected || current !== i || cleanup || busyHere()) return;
+    mine.busy = true;
+    quietCalls = true;
+    try {
+      const next = h('div', {}, [].concat(await tab.render()));
+      await new Promise(done => setTimeout(done, 800));
+      if (live === mine && !mine.touched && !cleanup && !busyHere() && body.isConnected && same(next) !== same(body)) {
+        const at = window.scrollY;
+        mine.watch.disconnect();
+        body.replaceChildren(...next.childNodes);
+        window.scrollTo(0, at);
+        setTimeout(() => { if (live === mine) watch(); }, 1500);
+      }
+    } catch { /* The next round tries again. */ }
+    quietCalls = false;
+    mine.busy = false;
+  }, 10000);
 }
