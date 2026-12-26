@@ -72,7 +72,7 @@ Comments form threads. A reply names the comment it answers with `parentId`; eve
 
 `POST /api/v1/media` takes JPEG, PNG, GIF and WebP pictures up to 5 MB and MP4, MOV and WebM videos up to 60 MB. The type comes from the first bytes of the file, not from its name. Videos are stored as they were uploaded and streamed back with range support, so they can be skipped through. They are stored as they arrive.
 
-The video editor is separate. `POST /api/v1/media/video/open` reads a video and returns still frames for the app to edit on. `POST /api/v1/media/video/render` then applies the trim, speed, sound, crop, colours and drawings with `ffmpeg` and returns the finished MP4, which the app uploads like any other video. The server needs `ffmpeg` and `ffprobe` installed.
+The video editor is separate. `POST /api/v1/media/video/open` reads a video and returns still frames for the app to edit on. `POST /api/v1/media/video/render` then applies the trim, speed, sound, crop, colours and drawings with `ffmpeg` and returns the finished MP4, which the app uploads like any other video. It also opens animated GIFs, shows drawings for chosen times, and joins clips with `POST /api/v1/media/video/assemble`. The server needs `ffmpeg` and `ffprobe` installed.
 
 The largest file that can be posted is set by an administrator on the dashboard (Settings) and is read from the auth service. `POST /api/v1/media/compress` makes a video, picture, sound or GIF about half the size or less, and zips other files. PDFs are reduced with Ghostscript (`gs`) when it is installed. Searching for GIFs from a provider is not part of this service; people upload their own.
 

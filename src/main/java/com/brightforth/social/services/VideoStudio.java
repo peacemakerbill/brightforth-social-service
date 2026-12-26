@@ -75,10 +75,10 @@ public class VideoStudio {
         var first = ImageIO.read(dir.resolve("first.png").toFile());
         if (first == null) throw new IOException("No picture could be read from the video");
 
-        int count = (int) clamp(Math.ceil(Math.min(seconds, MOST_SECONDS) * 3), 12, 60);
+        int count = (int) clamp(Math.ceil(Math.min(seconds, MOST_SECONDS) * 10), 12, 240);
         run(dir, 300, List.of(ffmpeg, "-v", "error", "-protocol_whitelist", "file", "-i", video, "-an",
                 "-vf", "fps=" + number(count / Math.min(seconds, MOST_SECONDS))
-                        + ",scale=480:480:force_original_aspect_ratio=decrease",
+                        + ",scale=420:420:force_original_aspect_ratio=decrease",
                 "-frames:v", String.valueOf(count), "-q:v", "6", "-y", "frame%03d.jpg"));
         List<byte[]> frames = new ArrayList<>();
         for (int i = 1; i <= count; i++) {
@@ -87,8 +87,69 @@ public class VideoStudio {
             frames.add(Files.readAllBytes(f));
         }
         if (frames.isEmpty()) throw new IOException("No picture could be read from the video");
+        if (sound) {
+            // The sound on its own, so that the preview can be heard.
+            run(dir, 300, List.of(ffmpeg, "-v", "error", "-protocol_whitelist", "file", "-i", video, "-vn", "-map", "0:a:0",
+                    "-c:a", "aac", "-b:a", "96k", "-ac", "2", "-movflags", "+faststart", "-y", "sound.m4a"));
+        }
         return new Facts(first.getWidth(), first.getHeight(), seconds, sound, frames);
     }
+
+    /** The same sound played backwards, made the first time it is asked for. */
+    public synchronized Path backwards(Path dir) throws IOException {
+        Path out = dir.resolve("back.m4a");
+        if (!Files.exists(out)) {
+            run(dir, 300, List.of(ffmpeg, "-v", "error", "-protocol_whitelist", "file", "-i", "sound.m4a", "-af", "areverse",
+                    "-c:a", "aac", "-b:a", "96k", "-y", "back.m4a"));
+        }
+        return out;
+    }
+
+    /** One piece of one video, for joining. */
+    public record Part(Path video, double start, double end, boolean sound) {}
+
+    /**
+     * Joins pieces into out.mp4 in the folder. The first piece sets the shape of the picture; others are fitted
+     * inside it, and pieces without sound are silent.
+     */
+    public Path join(Path dir, List<Part> parts) throws IOException {
+        run(dir, 120, List.of(ffmpeg, "-v", "error", "-protocol_whitelist", "file", "-i", parts.get(0).video().toString(),
+                "-frames:v", "1", "-y", "shape.png"));
+        var first = ImageIO.read(dir.resolve("shape.png").toFile());
+        if (first == null) throw new IOException("No picture could be read from the video");
+        double shrink = Math.min(1, (double) LONGEST_SIDE / Math.max(first.getWidth(), first.getHeight()));
+        run(dir, 900, joinCommand(parts, even(first.getWidth() * shrink), even(first.getHeight() * shrink)));
+        return dir.resolve("out.mp4");
+    }
+
+    List<String> joinCommand(List<Part> parts, int w, int h) {
+        List<String> c = new ArrayList<>(List.of(ffmpeg, "-v", "error"));
+        StringBuilder graph = new StringBuilder();
+        StringBuilder both = new StringBuilder();
+        for (int i = 0; i < parts.size(); i++) {
+            Part p = parts.get(i);
+            c.addAll(List.of("-protocol_whitelist", "file", "-ss", number(p.start()), "-t", number(p.end() - p.start()),
+                    "-i", p.video().toString()));
+            graph.append('[').append(i).append(":v]setpts=PTS-STARTPTS,scale=").append(w).append(':').append(h)
+                    .append(":force_original_aspect_ratio=decrease,pad=").append(w).append(':').append(h)
+                    .append(":(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v").append(i).append("];");
+            if (p.sound()) {
+                graph.append('[').append(i).append(":a]asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo,")
+                        .append("apad,atrim=0:").append(number(p.end() - p.start())).append("[a").append(i).append("];");
+            } else {
+                graph.append("anullsrc=r=44100:cl=stereo,atrim=0:").append(number(p.end() - p.start()))
+                        .append("[a").append(i).append("];");
+            }
+            both.append("[v").append(i).append("][a").append(i).append(']');
+        }
+        graph.append(both).append("concat=n=").append(parts.size()).append(":v=1:a=1[v][a]");
+        c.addAll(List.of("-filter_complex", graph.toString(), "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset",
+                "veryfast", "-crf", "21", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-y", "out.mp4"));
+        return c;
+    }
+
+    /** A picture drawn on top for part of the time. Times are seconds into the finished video. */
+    public record Layer(String file, double from, double to) {}
 
     private double seconds(Path dir, String video) throws IOException {
         String said = run(dir, 60, List.of(ffprobe, "-v", "error", "-protocol_whitelist", "file",
@@ -111,17 +172,17 @@ public class VideoStudio {
      * and music is an audio file to add (null for none). Both are names inside the folder.
      */
     public Path render(Path dir, String video, int width, int height, boolean sound, Plan plan, String overlay,
-                       String music, long mostBytes) throws IOException {
+                       String music, long mostBytes, List<Layer> layers) throws IOException {
         if (plan.reverse() && plan.outSeconds() > 60) {
             throw new IOException("Only a video of up to 60 seconds can be played backwards");
         }
         if (plan.matrix() != null) Files.writeString(dir.resolve("grade.cube"), cube(plan.matrix()));
-        run(dir, 900, command(video, width, height, sound, plan, overlay, music, mostBytes));
+        run(dir, 900, command(video, width, height, sound, plan, overlay, music, mostBytes, layers));
         return dir.resolve("out.mp4");
     }
 
     List<String> command(String video, int width, int height, boolean sound, Plan plan, String overlay, String music,
-                         long mostBytes) {
+                         long mostBytes, List<Layer> layers) {
         boolean sideways = plan.quarters() % 2 == 1;
         double turnedW = sideways ? height : width;
         double turnedH = sideways ? width : height;
@@ -171,7 +232,11 @@ public class VideoStudio {
         }
         if (music != null) {
             c.addAll(List.of("-protocol_whitelist", "file", "-stream_loop", "-1", "-i", music));
-            musicAt = next;
+            musicAt = next++;
+        }
+        int layerAt = musicAt > 0 ? musicAt + 1 : next;
+        for (Layer layer : layers) {
+            c.addAll(List.of("-protocol_whitelist", "file", "-i", layer.file()));
         }
 
         StringBuilder graph = new StringBuilder("[0:v]").append(String.join(",", video1)).append("[base]");
@@ -180,6 +245,13 @@ public class VideoStudio {
             graph.append(";[").append(overlayAt).append(":v]scale=").append(w).append(':').append(h).append("[top]")
                     .append(";[base][top]overlay=0:0[drawn]");
             last = "drawn";
+        }
+        for (int i = 0; i < layers.size(); i++) {
+            Layer layer = layers.get(i);
+            graph.append(";[").append(layerAt + i).append(":v]scale=").append(w).append(':').append(h).append("[l").append(i)
+                    .append("];[").append(last).append("][l").append(i).append("]overlay=0:0:enable='between(t,")
+                    .append(number(layer.from())).append(',').append(number(layer.to())).append(")'[timed").append(i).append(']');
+            last = "timed" + i;
         }
         List<String> finish = new ArrayList<>();
         if (plan.fade() && length > 1.2) {
@@ -223,6 +295,23 @@ public class VideoStudio {
         c.addAll(List.of("-c:v", "libx264", "-preset", "veryfast", "-crf", "25", "-maxrate", rate + "k", "-bufsize",
                 (rate * 2) + "k", "-t", number(length), "-movflags", "+faststart", "-y", "out.mp4"));
         return c;
+    }
+
+    /**
+     * Turns a rendered MP4 back into an animated GIF no bigger than [mostBytes], smaller and with fewer frames
+     * until it fits.
+     */
+    public Path gif(Path dir, long mostBytes) throws IOException {
+        Path out = dir.resolve("out.gif");
+        int[][] steps = {{480, 15}, {360, 12}, {270, 10}, {200, 8}};
+        for (int[] step : steps) {
+            run(dir, 600, List.of(ffmpeg, "-v", "error", "-protocol_whitelist", "file", "-i", "out.mp4", "-vf",
+                    "fps=" + step[1] + ",scale=w='min(" + step[0] + ",iw)':h='min(" + step[0]
+                            + ",ih)':force_original_aspect_ratio=decrease:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse",
+                    "-loop", "0", "-y", "out.gif"));
+            if (Files.size(out) <= mostBytes) return out;
+        }
+        throw new IOException("The GIF is still too large. Trim it shorter");
     }
 
     private static List<String> tempo(double speed) {

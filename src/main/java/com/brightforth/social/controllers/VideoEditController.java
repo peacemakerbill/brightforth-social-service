@@ -1,5 +1,6 @@
 package com.brightforth.social.controllers;
 
+import com.brightforth.social.services.Images;
 import com.brightforth.social.services.UploadLimit;
 import com.brightforth.social.services.VideoStudio;
 import com.brightforth.social.services.Videos;
@@ -13,6 +14,7 @@ import java.security.Principal;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.HexFormat;
@@ -29,6 +31,8 @@ import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -75,21 +79,114 @@ public class VideoEditController {
         try (InputStream in = file.getInputStream()) {
             head = in.readNBytes(32);
         }
-        String type = Videos.type(head);
-        if (type == null) {
-            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "The editor takes MP4, MOV and WebM videos");
+        if (Videos.type(head) == null && !isGif(head)) {
+            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "The editor takes MP4, MOV, WebM and GIF");
         }
         if (!studio.available()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Video editing needs ffmpeg on the server");
         }
         clearOld();
+        String job = newJob(me);
+        Path dir = work.resolve(job);
+        save(file, dir.resolve("source"));
+        turn();
+        try {
+            return read(job, dir);
+        } finally {
+            busy.release();
+        }
+    }
+
+    /**
+     * Joins pieces of videos already opened into a new one. [parts] is "job:start:end" for each piece, separated
+     * by semicolons, in the order they should play. An end of 0 means to the end.
+     */
+    @PostMapping("/assemble")
+    public Map<String, Object> assemble(Principal me, @RequestParam String parts) throws IOException {
+        List<VideoStudio.Part> pieces = new ArrayList<>();
+        double total = 0;
+        for (String one : parts.split(";")) {
+            String[] p = one.split(":");
+            if (p.length != 3 || pieces.size() >= 10) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Join up to 10 pieces");
+            }
+            Path dir = jobOf(me, p[0]);
+            String[] facts = Files.readString(dir.resolve("facts")).split(" ");
+            double seconds = Double.parseDouble(facts[2]);
+            double start = Math.max(0, Math.min(seconds, Double.parseDouble(p[1])));
+            double end = Double.parseDouble(p[2]);
+            end = end <= 0 ? seconds : Math.min(seconds, end);
+            if (end - start < 0.1) continue;
+            total += end - start;
+            pieces.add(new VideoStudio.Part(dir.resolve("source").toAbsolutePath(), start, end, Boolean.parseBoolean(facts[3])));
+        }
+        if (pieces.isEmpty() || total > VideoStudio.MOST_SECONDS) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The joined video can be up to 10 minutes");
+        }
+        String job = newJob(me);
+        Path dir = work.resolve(job);
+        turn();
+        try {
+            Path out = studio.join(dir, pieces);
+            Files.move(out, dir.resolve("source"), StandardCopyOption.REPLACE_EXISTING);
+            return read(job, dir);
+        } catch (IOException e) {
+            log.warn("Could not join videos: {}", e.getMessage());
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Those videos could not be joined");
+        } finally {
+            busy.release();
+        }
+    }
+
+    /** The sound of an opened video, for the preview. The job id is long and random, and works for two hours. */
+    @GetMapping("/{job}/sound")
+    public ResponseEntity<Resource> sound(@PathVariable String job,
+                                          @RequestParam(defaultValue = "false") boolean backwards) throws IOException {
+        Path dir = job.matches("[0-9a-f]{32}") ? work.resolve(job) : null;
+        if (dir == null || !Files.exists(dir.resolve("sound.m4a"))) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found");
+        Path file = backwards ? studio.backwards(dir) : dir.resolve("sound.m4a");
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType("audio/mp4")).body(new FileSystemResource(file));
+    }
+
+    /** Music chosen for a video, kept so that the preview can play it. */
+    @PostMapping("/{job}/music")
+    public Map<String, Object> music(Principal me, @PathVariable String job, @RequestParam("file") MultipartFile file)
+            throws IOException {
+        Path dir = jobOf(me, job);
+        if (file.isEmpty() || file.getSize() > MOST_MUSIC || !isAudio(file)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose an MP3, M4A, WAV or OGG file of up to 20 MB");
+        }
+        save(file, dir.resolve("preview-music"));
+        return Map.of("ok", true);
+    }
+
+    @GetMapping("/{job}/music")
+    public ResponseEntity<Resource> music(@PathVariable String job) {
+        Path dir = job.matches("[0-9a-f]{32}") ? work.resolve(job) : null;
+        if (dir == null || !Files.exists(dir.resolve("preview-music"))) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found");
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/octet-stream"))
+                .body(new FileSystemResource(dir.resolve("preview-music")));
+    }
+
+    private String newJob(Principal me) throws IOException {
         byte[] raw = new byte[16];
         RANDOM.nextBytes(raw);
         String job = HexFormat.of().formatHex(raw);
         Path dir = Files.createDirectories(work.resolve(job));
-        save(file, dir.resolve("source"));
         Files.writeString(dir.resolve("owner"), me.getName());
-        turn();
+        return job;
+    }
+
+    private Path jobOf(Principal me, String job) throws IOException {
+        Path dir = job.matches("[0-9a-f]{32}") ? work.resolve(job) : null;
+        if (dir == null || !Files.exists(dir.resolve("facts"))
+                || !Files.readString(dir.resolve("owner")).equals(me.getName())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Open the video again");
+        }
+        return dir;
+    }
+
+    private Map<String, Object> read(String job, Path dir) throws IOException {
         try {
             VideoStudio.Facts f = studio.facts(dir, "source");
             if (f.seconds() > VideoStudio.MOST_SECONDS) {
@@ -102,8 +199,6 @@ public class VideoEditController {
         } catch (IOException e) {
             log.warn("Could not read a video: {}", e.getMessage());
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "That video could not be read");
-        } finally {
-            busy.release();
         }
     }
 
@@ -127,12 +222,11 @@ public class VideoEditController {
                                            @RequestParam(required = false) String matrix,
                                            @RequestParam(defaultValue = "0") double blur,
                                            @RequestParam(required = false) MultipartFile overlay,
+                                           @RequestParam(required = false) List<MultipartFile> layers,
+                                           @RequestParam(required = false) String times,
+                                           @RequestParam(defaultValue = "false") boolean gif,
                                            @RequestParam(required = false) MultipartFile music) throws IOException {
-        Path dir = job.matches("[0-9a-f]{32}") ? work.resolve(job) : null;
-        if (dir == null || !Files.exists(dir.resolve("facts"))
-                || !Files.readString(dir.resolve("owner")).equals(me.getName())) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Open the video again");
-        }
+        Path dir = jobOf(me, job);
         String[] facts = Files.readString(dir.resolve("facts")).split(" ");
         double seconds = Double.parseDouble(facts[2]);
         VideoStudio.Plan plan = new VideoStudio.Plan(start, end, speed, mute, volume, musicVolume, reverse, fade,
@@ -156,12 +250,15 @@ public class VideoEditController {
             save(music, dir.resolve("music"));
             song = "music";
         }
+        List<VideoStudio.Layer> timed = layers(dir, layers, times);
         turn();
         try {
             Path out = studio.render(dir, "source", Integer.parseInt(facts[0]), Integer.parseInt(facts[1]),
-                    Boolean.parseBoolean(facts[3]), plan, top1, song, limit.bytes(MOST_OUTPUT));
+                    Boolean.parseBoolean(facts[3]), plan, top1, song, limit.bytes(MOST_OUTPUT), timed);
+            // A GIF is a picture, so it also has to fit the picture limit.
+            if (gif) out = studio.gif(dir, limit.bytes(Images.MAX_BYTES));
             Files.setLastModifiedTime(dir, FileTime.from(Instant.now()));
-            return ResponseEntity.ok().contentType(MediaType.parseMediaType("video/mp4"))
+            return ResponseEntity.ok().contentType(MediaType.parseMediaType(gif ? "image/gif" : "video/mp4"))
                     .body(new FileSystemResource(out));
         } catch (IOException e) {
             log.warn("Could not render a video: {}", e.getMessage());
@@ -171,6 +268,34 @@ public class VideoEditController {
         } finally {
             busy.release();
         }
+    }
+
+    /** Saves the timed pictures and reads their times, given as "from-to" for each, separated by semicolons. */
+    private List<VideoStudio.Layer> layers(Path dir, List<MultipartFile> files, String times) throws IOException {
+        if (files == null || files.isEmpty() || times == null) return List.of();
+        String[] spans = times.split(";");
+        if (files.size() > 20 || spans.length != files.size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Up to 20 different times can be used");
+        }
+        List<VideoStudio.Layer> out = new ArrayList<>();
+        for (int i = 0; i < spans.length; i++) {
+            String[] p = spans[i].split("-");
+            if (p.length != 2 || files.get(i).getSize() > MOST_OVERLAY) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A timed layer is not valid");
+            }
+            String name = "layer" + i + ".png";
+            save(files.get(i), dir.resolve(name));
+            try {
+                out.add(new VideoStudio.Layer(name, Double.parseDouble(p[0]), Double.parseDouble(p[1])));
+            } catch (NumberFormatException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A timed layer is not valid");
+            }
+        }
+        return out;
+    }
+
+    static boolean isGif(byte[] b) {
+        return b.length > 5 && b[0] == 'G' && b[1] == 'I' && b[2] == 'F' && b[3] == '8';
     }
 
     private void turn() {

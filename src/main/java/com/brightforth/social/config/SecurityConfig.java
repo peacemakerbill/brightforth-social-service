@@ -60,6 +60,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/console", "/console/", "/console/*").permitAll()
                 .requestMatchers("/health", "/error").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/media/*").permitAll()
+                // The editor's preview sound. The job id in the address is long, random and short lived.
+                .requestMatchers(HttpMethod.GET, "/api/v1/media/video/*/sound", "/api/v1/media/video/*/music").permitAll()
                 .requestMatchers("/internal/**").hasRole("INTERNAL")
                 .requestMatchers("/api/v1/admin/reports/**", "/api/v1/admin/posts/**").hasAnyRole("MODERATOR", "ADMIN")
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
