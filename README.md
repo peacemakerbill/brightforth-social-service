@@ -70,7 +70,9 @@ Comments form threads. A reply names the comment it answers with `parentId`; eve
 
 ### Pictures, GIFs and video
 
-`POST /api/v1/media` takes JPEG, PNG, GIF and WebP pictures up to 5 MB and MP4, MOV and WebM videos up to 60 MB. The type comes from the first bytes of the file, not from its name. Videos are stored as they were uploaded and streamed back with range support, so they can be skipped through. They are not converted. Searching for GIFs from a provider is not part of this service; people upload their own.
+`POST /api/v1/media` takes JPEG, PNG, GIF and WebP pictures up to 5 MB and MP4, MOV and WebM videos up to 60 MB. The type comes from the first bytes of the file, not from its name. Videos are stored as they were uploaded and streamed back with range support, so they can be skipped through. They are stored as they arrive.
+
+The video editor is separate. `POST /api/v1/media/video/open` reads a video and returns still frames for the app to edit on. `POST /api/v1/media/video/render` then applies the trim, speed, sound, crop, colours and drawings with `ffmpeg` and returns the finished MP4, which the app uploads like any other video. The server needs `ffmpeg` and `ffprobe` installed. Searching for GIFs from a provider is not part of this service; people upload their own.
 
 ### Reports and moderation
 

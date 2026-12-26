@@ -39,5 +39,11 @@ storage:
     directory: ${STORAGE_NETWORK_DIRECTORY:BrightForth}/social
     require-mount: ${STORAGE_NETWORK_REQUIRE_MOUNT:true}
 
+# The video editor needs ffmpeg and ffprobe on this machine.
+video:
+  ffmpeg: ${FFMPEG_PATH:ffmpeg}
+  ffprobe: ${FFPROBE_PATH:ffprobe}
+  work-dir: ${VIDEO_WORK_DIR:${java.io.tmpdir}/brightforth-video}
+
 console:
   enabled: ${CONSOLE_ENABLED:true}
