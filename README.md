@@ -1,14 +1,14 @@
 <img src="docs/assets/banner.svg" width="100%" alt="Brightforth Social Service">
 
-# Brightforth Social Service
+# <img src="docs/assets/icons/target.svg" width="28" height="28" alt="">&nbsp;Brightforth Social Service
 
-[![CI](https://github.com/peacemakerbill/brightforth-social-service/actions/workflows/ci.yml/badge.svg)](https://github.com/peacemakerbill/brightforth-social-service/actions/workflows/ci.yml)
+[![CI](https://github.com/peacemakerbill/brightforth-social-service/actions/workflows/ci.yml/badge.svg)](https://github.com/peacemakerbill/brightforth-social-service/actions/workflows/ci.yml) ![Java 21](https://img.shields.io/badge/Java-21-FF5A36?labelColor=101014) ![Spring Boot 4.2](https://img.shields.io/badge/Spring%20Boot-4.2-1F7A4D?labelColor=101014) ![MongoDB database](https://img.shields.io/badge/MongoDB-database-1F7A4D?labelColor=101014) ![Port 9102](https://img.shields.io/badge/Port-9102-4B4B57?labelColor=101014)
 
 This service holds the public side of Brightforth: profiles, the feed, comments, likes, follows, reviews and content reports. It has no outbound integrations, which makes it the easiest service to run on its own.
 
 Java 21, Spring Boot 4.2, MongoDB. Runs on port `9102`.
 
-## Contents
+## <img src="docs/assets/icons/bolt.svg" width="22" height="22" alt="">&nbsp;Contents
 
 - [What it does](#what-it-does)
 - [How it works](#how-it-works)
@@ -21,7 +21,7 @@ Java 21, Spring Boot 4.2, MongoDB. Runs on port `9102`.
 - [Deployment](#deployment)
 - [Troubleshooting](#troubleshooting)
 
-## What it does
+## <img src="docs/assets/icons/target.svg" width="22" height="22" alt="">&nbsp;What it does
 
 <img src="docs/assets/flow.svg" width="100%" alt="How the Social Service works">
 
@@ -34,7 +34,7 @@ Java 21, Spring Boot 4.2, MongoDB. Runs on port `9102`.
 
 <img src="docs/assets/divider.svg" width="100%" alt="">
 
-## How it works
+## <img src="docs/assets/icons/map.svg" width="22" height="22" alt="">&nbsp;How it works
 
 The social service keeps what people say and who they follow. It never stores accounts. It checks each token with the public key from the auth service, so a request costs no extra network call.
 
@@ -102,7 +102,7 @@ erDiagram
 | `reviews` | A rating from 1 to 5 stars | Nobody can review themselves |
 | `reports` | A post and a reason | Staff dismiss them or remove the post |
 
-## Getting started
+## <img src="docs/assets/icons/rocket.svg" width="22" height="22" alt="">&nbsp;Getting started
 
 To run the whole platform at once, start with the [root repository](https://github.com/peacemakerbill/brightforth). The steps below run this service by itself.
 
@@ -158,7 +158,7 @@ curl http://localhost:9102/health
 
 Then open **http://localhost:9102/console** to try the API from the browser. The same page is also served on its own at **http://localhost:9202** by `./dev.sh start` (Python's `http.server` on the console folder).
 
-## Configuration
+## <img src="docs/assets/icons/sliders.svg" width="22" height="22" alt="">&nbsp;Configuration
 
 Settings are read from environment variables, or from `.env` in the project root. `.env` is git-ignored.
 
@@ -189,7 +189,7 @@ Files are kept in a folder you choose, and the same settings work in every Brigh
 An administrator can also change the folder from the **Storage** tab of the console. The tab has a folder picker and a Test button that creates the folder and writes a small file before anything is saved. A folder chosen there wins over `.env` until **Reset to .env** is pressed. Files saved in an earlier folder are still found after a change, so moving storage never loses a file.
 
 
-## API
+## <img src="docs/assets/icons/route.svg" width="22" height="22" alt="">&nbsp;API
 
 All `/api/v1` endpoints expect `Authorization: Bearer <access token>` unless they are part of signing in. `/internal` endpoints are for other Brightforth services and must not be exposed to the internet.
 
@@ -210,7 +210,7 @@ The endpoints you will use most:
 
 All 49 routes are in [docs/api.md](docs/api.md), with who may call each one and the fields of its request body. Each can also be tried from the **All endpoints** tab of the [console](#the-console-and-postman), and a Postman collection with a request for every route is in [`postman/`](postman/).
 
-## The console and Postman
+## <img src="docs/assets/icons/monitor.svg" width="22" height="22" alt="">&nbsp;The console and Postman
 
 There are two ways to try this service without the app.
 
@@ -236,7 +236,7 @@ The console is a small web page that talks to the service the way the app does. 
 
 Path values such as `{{postId}}` are collection variables too: fill them in from earlier answers. Keep `internalApiKey` in your own copy of the collection and never commit it.
 
-## Project layout
+## <img src="docs/assets/icons/folder.svg" width="22" height="22" alt="">&nbsp;Project layout
 
 ```text
 src/main/java/com/brightforth/social/
@@ -257,7 +257,7 @@ A package appears only when the service has something to put in it.
 
 - Write operations take the user ID from the verified token. It is never read from the request body.
 
-## Testing
+## <img src="docs/assets/icons/flask.svg" width="22" height="22" alt="">&nbsp;Testing
 
 ```bash
 ./mvnw verify
@@ -265,7 +265,7 @@ A package appears only when the service has something to put in it.
 
 This is the same command CI runs on every push and pull request. This service has no automated tests yet, so the build verifies compilation and packaging.
 
-## Deployment
+## <img src="docs/assets/icons/cloud.svg" width="22" height="22" alt="">&nbsp;Deployment
 
 ### Docker
 
@@ -297,7 +297,7 @@ Starting configurations are included. They have not all been exercised against t
 - [ ] `/internal/**` blocked at the proxy
 - [ ] MongoDB has authentication enabled and is backed up
 
-## Troubleshooting
+## <img src="docs/assets/icons/bug.svg" width="22" height="22" alt="">&nbsp;Troubleshooting
 
 | Problem | What to check |
 |---|---|
@@ -305,7 +305,7 @@ Starting configurations are included. They have not all been exercised against t
 | CORS error in the browser | Add the frontend origin to `ALLOWED_ORIGINS` and restart |
 | Port 9102 already in use | Find the process with `lsof -i :9102`, or set `SERVER_PORT` |
 
-## Other repositories
+## <img src="docs/assets/icons/link.svg" width="22" height="22" alt="">&nbsp;Other repositories
 
 | Repository | Contents |
 |---|---|
